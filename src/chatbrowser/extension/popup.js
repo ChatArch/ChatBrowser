@@ -1,3 +1,4 @@
+import { alarm, timestamp } from "./schedule.js";
 import { azure } from "./azure.js";
 import { openai } from "./openai.js";
 
@@ -19,16 +20,6 @@ const empty = document.querySelector("#empty");
 const template = document.querySelector("#source");
 const cards = new Map();
 let blocked = false;
-const clock = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
-  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-});
-
-function timestamp(value) {
-  const instant = Date.parse(value);
-  return Number.isFinite(instant) ? clock.format(instant) : "暂无记录";
-}
-
 function announce(text) {
   notice.textContent = text;
   notice.hidden = !text;
@@ -62,6 +53,11 @@ function cardFor(source) {
 }
 
 async function render() {
+  const scheduled = await chrome.alarms.get(alarm);
+  const next = document.querySelector("#next");
+  next.textContent = scheduled?.periodInMinutes === 1440
+    ? "每日采集 · 下次 " + timestamp(scheduled.scheduledTime) + " 北京时间"
+    : "每日计划未运行，请刷新任一来源恢复";
   const {results = {}, enabled = [], error} = await chrome.storage.local.get(["results", "enabled", "error"]);
   const wrongProfile = error === "wrong_profile";
   announce(wrongProfile ? "当前 Chrome 个人资料未配对，请切换到已配对的个人资料。" :

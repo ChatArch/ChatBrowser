@@ -1,9 +1,8 @@
 import { azure } from "./azure.js";
 import { openai } from "./openai.js";
-import { due, nextRun } from "./schedule.js";
+import { alarm, due, nextRun } from "./schedule.js";
 
 const providers = [azure, openai];
-const alarm = "chatbrowser-daily";
 const host = "org.chatarch.chatbrowser.credits";
 const failure = {status: "browser_error"};
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -107,7 +106,7 @@ async function sync(only) {
     const {status, attempted_at, last_success_at} = await native(client, {op: "record", id, ...result});
     results[id] = {status, attempted_at, last_success_at};
     await storage.set({results});
-    await badge(null, results, enabled);
+    if (status !== "ok") await badge(null, results, enabled);
   }
   await badge(null, results, enabled);
 }
@@ -129,7 +128,10 @@ export function start(id) {
 chrome.runtime.onInstalled.addListener(() => start());
 chrome.runtime.onStartup.addListener(() => start());
 chrome.alarms.onAlarm.addListener(event => {
-  if (event.name === alarm) start();
+  if (event.name !== alarm) return;
+  // A refresh straddling 09:00 should not suppress other due providers.
+  if (running) running.then(() => start());
+  else start();
 });
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message?.op !== "refresh") return;

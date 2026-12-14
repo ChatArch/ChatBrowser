@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {setImmediate as tick} from "node:timers/promises";
-import {due, nextRun} from "../../src/chatbrowser/extension/schedule.js";
+import {due, nextRun, timestamp} from "../../src/chatbrowser/extension/schedule.js";
 import {azure} from "../../src/chatbrowser/extension/azure.js";
 import {openai} from "../../src/chatbrowser/extension/openai.js";
 
@@ -55,6 +55,9 @@ test("manifest key matches native host and restricts the two sites", async () =>
 });
 test("daily alarm and catch-up schedule use Shanghai 09:00", () => {
   const now = Date.parse("2026-10-02T01:00:00Z");
+  assert.equal(timestamp(now),timestamp("2026-10-02T01:00:00Z"));
+  assert.match(timestamp(now),/09:00$/);
+  assert.equal(timestamp(null),"暂无记录");
   assert.equal(nextRun(now-1),now);
   assert.equal(nextRun(now),now+86400000);
   const last = {attempted_at:"2026-10-01T02:00:00Z",status:"auth_required"};
@@ -101,4 +104,40 @@ test("do not close a user-activated tab", async t => {
   assert.deepEqual(await collect(azure),{status:"browser_error"});
   assert.equal(current,azure.url);
   active = false;
+});
+
+test("if a daily alarm overlaps a refresh, also collect the other due source", async t => {
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  storage.results[openai.id].attempted_at = "2021-01-01T00:00:00Z";
+  results = [{...ok,...row},ok,row,ok];
+  const from = requests.length;
+  events.message({op:"refresh",id:azure.id},{id:"local"},reply=>assert.equal(reply.ok,true));
+  events.alarm({name:scheduled.name});
+  await tick();
+  const records = requests.slice(from).filter(r=>r.op==="record");
+  assert.deepEqual(records.map(r=>r.id),[azure.id,openai.id]);
+  assert.equal(actions.at(-1),"");
+});
+
+test("a native failure clears running and a later launch retries", async t => {
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  const send = chrome.runtime.sendNativeMessage;
+  const stub = t.mock.method(chrome.runtime,"sendNativeMessage",(h,r)=>{
+    if (r.op==="record") throw new Error("sensitive debug detail");
+    return send(h,r);
+  });
+  results = [{...ok,...row}];
+  events.message({op:"refresh",id:azure.id},{id:"local"},reply=>assert.ok(reply.ok));
+  await tick();
+  assert.equal(storage.error,"host_error");
+  assert.equal(storage.results[azure.id].status,"host_error");
+  assert.ok(!JSON.stringify(storage).includes("debug"));
+  assert.equal(actions.at(-1),"!");
+  stub.mock.restore();
+  results = [{...ok,...row}];
+  events.startup();
+  await tick();
+  assert.equal(storage.error,null);
+  assert.equal(storage.results[azure.id].status,"ok");
+  assert.equal(actions.at(-1),"");
 });

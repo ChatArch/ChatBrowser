@@ -81,12 +81,16 @@ chatbrowser
 │   ├── show <name>
 │   ├── path <name>
 │   └── status <name>
+├── session
+│   ├── list
+│   ├── show <session-id>
+│   └── endpoint <session-id>
+├── collector
+│   ├── install [--apply]
+│   ├── bind azure-student-credit|openai-api-credit --apply
+│   └── status [--output text|json]
 ├── connect
-├── disconnect <session-id>
-└── session
-    ├── list
-    ├── show <session-id>
-    └── endpoint <session-id>
+└── disconnect <session-id>
 ```
 
 ## 开发检查
@@ -94,6 +98,7 @@ chatbrowser
 ```bash
 pip install -e ".[dev,docs]"
 python -m pytest -q
+node --test tests/extension/*.mjs
 python -m build
 mkdocs build --strict
 ```
