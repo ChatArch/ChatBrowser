@@ -87,7 +87,7 @@ chatbrowser
 │   └── endpoint <session-id>
 ├── collector
 │   ├── install [--apply]
-│   ├── bind azure-student-credit|openai-api-credit --apply
+│   ├── bind azure-student-credit|openai-api-credit|gemini-api-free --apply
 │   └── status [--output text|json]
 ├── connect
 └── disconnect <session-id>
@@ -107,18 +107,23 @@ Keep the CLI thin when adding commands: implement importable Python APIs first, 
 
 ## Chrome subscription collector
 
-Install the package in a persistent environment on macOS or Linux. In that environment run the following commands. The first command previews the paths. Each bind reads one identifier from a pipe (Azure subscription UUID or OpenAI project ID). Feed only the identifier, never a key or a login secret. Bind only the sources you need.
+Install the package in a persistent environment on macOS or Linux. In that environment run the following commands. The first command previews the paths. Each bind reads one identifier from a pipe (Azure subscription UUID, OpenAI project ID or Google Cloud project ID). Feed only the identifier, never a key or a login secret. Bind only the sources you need.
 
 ```text
 chatbrowser collector install
 chatbrowser collector install --apply
 chatbrowser collector bind azure-student-credit --apply
 chatbrowser collector bind openai-api-credit --apply
+chatbrowser collector bind gemini-api-free --apply
 chatbrowser collector status --output json
 ```
 
 Load the printed extension directory as an unpacked extension in the intended Chrome profile. The first profile pairs with the local host. Use the popup for individual checks or to reopen the provider for sign-in. Reload the extension after upgrading its files.
 
 The collector checks the Microsoft Sponsorships balance and OpenAI Platform Credit grants at installation and daily at 09:00 Shanghai time. Chrome catches up at startup. It verifies a single student subscription or a matching API project before and after reading a single available $200 grant. Ambiguous results fail closed. The extension cannot infer an available amount from a subscription price. The local host retains up to 90 observation dates and the last valid balance on failure. If Chrome stops running, Glance marks old observations overdue after 36 hours.
+
+For Gemini, bind the project ID shown in the [Google AI Studio rate limits](https://aistudio.google.com/rate-limit?timeRange=last-1-day) URL. Keep that free-tier project selected. Click **授权并刷新** in the popup to grant access to `aistudio.google.com`. The collector checks the selected project's SHA-256 digest and the one-day free-tier view. It only expands the model list. It never needs an API key, sends a generation request or changes projects or billing. Denying permission leaves other providers available.
+
+The private snapshot at `glance/private/gemini-api-free/free.browser.json` records per-model peaks and limits for RPM, TPM and RPD over the past day. A dash means the metric was unavailable. An unlimited denominator remains distinct. Tools and models with no free limits are excluded. These peaks cannot establish a current remaining balance. Temporary failures preserve the last valid observation. The host clears it on `account_mismatch` or `not_free`.
 
 The default runtime root is `~/.chatarch` (override with `CHATARCH_HOME`). The host, binding digests and extension live in `chatbrowser/collector`. The only Chrome registration is a Native Messaging manifest for this extension ID. Glance reads private snapshots at `glance/private/azure-student-credit/students.browser.json` and `glance/private/openai-api-credit/pro.browser.json`. Browser credentials and page contents stay in Chrome.

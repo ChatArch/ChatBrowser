@@ -124,7 +124,8 @@ def status() -> dict:
         except (ValueError, RecursionError):
             snapshot = {"status": "invalid_data"}
         state = snapshot.get("status", "pending")
-        if not isinstance(state, str) or state not in collector.FAILURES | {"ok", "pending"}:
+        failures = collector.GEMINI_FAILURES if kind == collector.GEMINI else collector.FAILURES
+        if not isinstance(state, str) or state not in failures | {"ok", "pending"}:
             state = "invalid_data"
         rows.append({"source": kind, "bound": bool(collector.DIGEST.fullmatch(str(bindings.get(kind)))),
                      "status": state, "attempted_at": _timestamp(snapshot.get("attempted_at")),

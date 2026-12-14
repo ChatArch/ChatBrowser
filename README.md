@@ -87,7 +87,7 @@ chatbrowser
 │   └── endpoint <session-id>
 ├── collector
 │   ├── install [--apply]
-│   ├── bind azure-student-credit|openai-api-credit --apply
+│   ├── bind azure-student-credit|openai-api-credit|gemini-api-free --apply
 │   └── status [--output text|json]
 ├── connect
 └── disconnect <session-id>
@@ -107,18 +107,23 @@ mkdocs build --strict
 
 ## Chrome 订阅额度采集
 
-在 macOS 或 Linux 上的长期 Python 环境安装包，先预览路径，再安装本机消息接收端。只绑定要使用的来源。每条 bind 命令都需要从管道的标准输入读取一个标识符，分别是 Azure 订阅 UUID 和 OpenAI 项目 ID。切勿传入密钥或登录凭据。
+在 macOS 或 Linux 上的长期 Python 环境安装包，先预览路径，再安装本机消息接收端。只绑定要使用的来源。每条 bind 命令都需要从管道的标准输入读取一个标识符，分别是 Azure 订阅 UUID、OpenAI 项目 ID 或 Google Cloud 项目 ID。切勿传入密钥或登录凭据。
 
 ```text
 chatbrowser collector install
 chatbrowser collector install --apply
 chatbrowser collector bind azure-student-credit --apply
 chatbrowser collector bind openai-api-credit --apply
+chatbrowser collector bind gemini-api-free --apply
 chatbrowser collector status --output json
 ```
 
 在目标 Chrome 个人资料中打开扩展管理，选择「加载已解压的扩展程序」，选择安装命令输出的目录。首个连接的个人资料会与本机接收端配对。重新安装更新后的文件后，在 Chrome 重载扩展。弹窗支持单项重试和打开官网恢复登录。
 
 扩展首次安装时采集一次，之后每天北京时间 09:00 运行，Chrome 启动时补采错过的最近一次。Azure 只接受 Microsoft Sponsorships 显示的唯一学生订阅。OpenAI 在读取 Credit grants 前后均核对 API 项目，只接受唯一的 200 美元有效赠金，不以月费推断余额。来源不明确时提示检查，保留上次有效余额及最近 90 个数据日期。连续 36 小时未成功时 Glance 提示检查。
+
+Gemini 使用 [Google AI Studio 速率限制页](https://aistudio.google.com/rate-limit?timeRange=last-1-day) 地址中的项目 ID 绑定。保持选中该免费项目，在扩展弹窗点击「授权并刷新」，单独允许访问 `aistudio.google.com`。扩展核对项目 ID 的 SHA-256 摘要、免费层级和过去 1 天的时间范围，只展开模型列表。采集不需要 API 密钥，不发送生成请求，也不会切换项目或更改结算。拒绝授权不影响其他来源。
+
+私有快照 `glance/private/gemini-api-free/free.browser.json` 记录各模型过去 1 天的 RPM、TPM、RPD 峰值和限额。横线表示缺少该项数据，和「无限制」分开保存。排除工具及无免费额度的模型。峰值不能用于推算当前剩余额度。临时采集失败时保留上次有效数据。项目不符（`account_mismatch`）或无法确认免费层级（`not_free`）时清空额度和上次成功时间。
 
 运行根目录默认为 `~/.chatarch`，可用 `CHATARCH_HOME` 指定。扩展、本机接收端和绑定摘要放在 `chatbrowser/collector`，Chrome 的 Native Messaging 注册文件只允许指定扩展 ID。本机将私有结果写入 `glance/private/azure-student-credit/students.browser.json` 和 `glance/private/openai-api-credit/pro.browser.json`。登录凭据与页面原文留在 Chrome。

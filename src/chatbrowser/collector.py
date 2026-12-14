@@ -21,8 +21,13 @@ import tempfile
 
 HOST = "org.chatarch.chatbrowser.credits"
 ORIGIN = "chrome-extension://kniblikmmdgepnjjgmgpicejmbajbgoh/"
-SINKS = {"azure-student-credit": "students", "openai-api-credit": "pro"}
+GEMINI = "gemini-api-free"
+SINKS = {"azure-student-credit": "students", "openai-api-credit": "pro", GEMINI: "free"}
+MODEL_NAME = re.compile(
+    r"(?:Gemini|Gemma|Lyria|Antigravity|Genie|Nano Banana|Deep Research|Computer Use)(?: [A-Za-z0-9 .()/+-]+)?"
+)
 FAILURES = {"auth_required", "account_mismatch", "invalid_data", "network_error", "timeout", "browser_error"}
+GEMINI_FAILURES = FAILURES | {"not_free"}
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?")
 DIGEST = re.compile("[a-f0-9]{64}")
 LOCAL = timezone(timedelta(hours=8))
@@ -85,6 +90,8 @@ def binding(kind: str, identifier: str):
         pattern = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
     elif kind == "openai-api-credit":
         pattern = r"proj_[A-Za-z0-9_-]{8,96}"
+    elif kind == GEMINI:
+        pattern = r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
     else:
         raise ValueError("unsupported source")
     if not re.fullmatch(pattern, identifier):
@@ -119,25 +126,75 @@ def _balance(row, today):
     return row
 
 
+def _quota(row):
+    if (not isinstance(row, dict) or row.keys() != {"tier", "window_days", "models"}
+            or row["tier"] != "free" or type(row["window_days"]) is not int or row["window_days"] != 1
+            or not isinstance(row["models"], list) or not 1 <= len(row["models"]) <= 100):
+        raise ValueError("invalid quota")
+    seen = set()
+    for model in row["models"]:
+        if not isinstance(model, dict) or model.keys() != {"name", "rpm", "tpm", "rpd"}:
+            raise ValueError("invalid model")
+        name = model["name"]
+        if (not isinstance(name, str) or len(name) > 80 or not MODEL_NAME.fullmatch(name)
+                or " ".join(name.split()) != name or re.search(r"[A-Za-z0-9_-]{24,}", name) or name.lower() in seen):
+            raise ValueError("invalid model name")
+        seen.add(name.lower())
+        available = False
+        for metric in ("rpm", "tpm", "rpd"):
+            pair = model[metric]
+            if pair is None:
+                continue
+            if (not isinstance(pair, list) or len(pair) != 2 or pair[0] is None
+                    or any(type(n) is not int or not 0 <= n <= 10**12 for n in pair if n is not None)):
+                raise ValueError("invalid usage or limit")
+            available |= pair[1] is None or pair[1] > 0
+        if not available:
+            raise ValueError("no free limits")
+    return row
+
+
 def _write(home, kind, expected, msg, now):
     folder = home / "glance/private" / kind
     for root in (home/"glance", home/"glance/private", folder):
         _directory(root)
     path = folder / (SINKS[kind] + ".browser.json")
     prior = load(path)
-    today = now.astimezone(LOCAL).date()
     stamp = now.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-    history = [_balance(item, today) for item in prior.get("history", [])]
-    if prior and (prior.get("schema") != 1 or prior.get("balance") != (history[-1] if history else None)):
-        raise ValueError("invalid prior balance")
     last = prior.get("last_success_at")
     if last is not None:
+        if not isinstance(last, str):
+            raise ValueError("invalid timestamp")
         last = datetime.fromisoformat(last.replace("Z", "+00:00")).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     status = msg["status"]
     if status == "ok":
         if not isinstance(msg.get("identity"), str) or not DIGEST.fullmatch(msg["identity"]) or not hmac.compare_digest(expected, msg["identity"]):
             status = "account_mismatch"
-        else:
+    elif status not in (GEMINI_FAILURES if kind == GEMINI else FAILURES):
+        raise ValueError("invalid status")
+    if kind == GEMINI:
+        quota = prior.get("quota")
+        if prior and (prior.keys() != {"schema", "status", "attempted_at", "last_success_at", "quota"}
+                      or prior["schema"] != 1 or (quota is None) != (last is None)):
+            raise ValueError("invalid prior quota")
+        if quota is not None:
+            _quota(quota)
+        # A later transport error must not resurrect an ineligible project.
+        if status in {"not_free", "account_mismatch"}:
+            quota = last = None
+        elif status == "ok":
+            try:
+                quota = _quota(msg.get("quota"))
+                last = stamp
+            except ValueError:
+                status = "invalid_data"
+        data = {"quota": quota}
+    else:
+        today = now.astimezone(LOCAL).date()
+        history = [_balance(item, today) for item in prior.get("history", [])]
+        if prior and (prior.get("schema") != 1 or prior.get("balance") != (history[-1] if history else None)):
+            raise ValueError("invalid prior balance")
+        if status == "ok":
             try:
                 row = _balance(msg.get("balance"), today)
                 if history and row["observed_on"] < history[-1]["observed_on"]:
@@ -151,10 +208,8 @@ def _write(home, kind, expected, msg, now):
                     history.pop()
                 history.append(row)
                 last = stamp
-    elif status not in FAILURES:
-        raise ValueError("invalid status")
-    save(path, {"schema": 1, "status": status, "attempted_at": stamp, "last_success_at": last,
-                "balance": history[-1] if history else None, "history": history[-90:]})
+        data = {"balance": history[-1] if history else None, "history": history[-90:]}
+    save(path, {"schema": 1, "status": status, "attempted_at": stamp, "last_success_at": last, **data})
     return {"ok": True, "status": status, "attempted_at": stamp, "last_success_at": last}
 
 
@@ -176,10 +231,11 @@ def dispatch(home: Path, msg, now=None):
         elif previous.get("client") != client:
             return {"ok": False, "error": "wrong_profile"}
         if msg.get("op") == "settings" and msg.keys() == {"op", "client"}:
-            return {"ok": True, "sources": [{"id": k, **({"expected": v} if k == "openai-api-credit" else {})}
+            return {"ok": True, "sources": [{"id": k, **({"expected": v} if k in ("openai-api-credit", GEMINI) else {})}
                                              for k,v in enabled.items()]}
+        field = "quota" if msg.get("id") == GEMINI else "balance"
         if (msg.get("op") != "record" or msg.get("id") not in enabled
-                or msg.keys() - {"op", "client", "id", "status", "identity", "balance"}):
+                or msg.keys() - {"op", "client", "id", "status", "identity", field}):
             raise ValueError("bad message")
         kind = msg["id"]
         return _write(home, kind, enabled[kind], msg, now or datetime.now(timezone.utc))
@@ -190,12 +246,15 @@ def serve(home, origin, reader, writer):
         return 1
     try:
         size, = struct.unpack("=I", reader.read(4))
-        if not 0 < size <= 4096:
+        if not 0 < size <= 32768:
             raise ValueError("invalid length")
         body = reader.read(size)
         if len(body) != size:
             raise ValueError("truncated")
-        response = dispatch(home, json.loads(body))
+        msg = json.loads(body)
+        if size > 4096 and not (isinstance(msg, dict) and msg.get("op") == "record" and msg.get("id") == GEMINI):
+            raise ValueError("invalid length")
+        response = dispatch(home, msg)
     except (KeyError, ValueError, TypeError, RecursionError, OSError, OverflowError, struct.error):
         response = {"ok": False, "error": "host_error"}
     payload = json.dumps(response).encode()

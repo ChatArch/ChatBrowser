@@ -85,6 +85,7 @@ def test_unexpected_edits_are_not_overwritten(sandbox):
 @pytest.mark.parametrize(("kind", "identifier"), [
     ("azure-student-credit", "01234567-89ab-cdef-0123-456789abcdef"),
     ("openai-api-credit", "proj_TestOnly00000"),
+    ("gemini-api-free", "unit-test-free-1234"),
 ])
 def test_private_binding_and_status(sandbox, kind, identifier):
     from chatbrowser import collector
@@ -93,7 +94,7 @@ def test_private_binding_and_status(sandbox, kind, identifier):
     for bad_args in ((*args, "--apply", identifier), ("bind", identifier, "--apply")):
         rejected = run(*bad_args)
         assert rejected.exit_code != 0 and identifier not in rejected.output
-    for value in (identifier + "\ninvalid", "X" * 200, "invalid"):
+    for value in (identifier + "\ninvalid", "X" * 200, "invalid!"):
         result = run(*args, "--apply", data=value)
         assert result.exit_code != 0 and value not in result.output
     result = run(*args, "--apply", data=identifier + "\n")

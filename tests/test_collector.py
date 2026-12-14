@@ -185,3 +185,84 @@ def test_host_never_writes_through_a_symlink(paired):
     (paired / "glance").symlink_to(outside, target_is_directory=True)
     assert native(paired, message()) == HOST_ERROR
     assert not list(outside.iterdir())
+
+
+GEMINI = "gemini-api-free"
+FREE_ID = "test-free-tier-1234"
+FREE_PATH = Path("glance/private/gemini-api-free/free.browser.json")
+MODEL = {"name": "Gemini 4 Hydrogen", "rpm": [0, 5], "tpm": [0, 250000], "rpd": [0, 20]}
+QUOTA = {"tier": "free", "window_days": 1, "models": [
+    MODEL, {"name": "Gemma 3 27B", "rpm": [1, 5], "tpm": None, "rpd": [10, None]},
+]}
+FREE_PACKET = {"op": "record", "client": CLIENT, "id": GEMINI, "status": "ok",
+               "identity": digest(FREE_ID), "quota": QUOTA}
+
+
+@pytest.fixture
+def gemini(paired):
+    collector.bind(paired, GEMINI, FREE_ID)
+    assert native(paired, SETTINGS)["sources"][-1] == {"id": GEMINI, "expected": digest(FREE_ID)}
+    assert FREE_ID not in (paired / "chatbrowser/collector/bindings.json").read_text()
+    return paired
+
+
+def test_project_quota_is_private_and_independent_from_money_snapshots(gemini):
+    assert native(gemini, {**FREE_PACKET, "balance": CREDIT}) == HOST_ERROR
+    assert native(gemini, message(quota=QUOTA)) == HOST_ERROR
+    result = collector.dispatch(gemini, {**FREE_PACKET, "identity": digest(PROJECT)}, NOW)
+    assert result["status"] == "account_mismatch" and result["last_success_at"] is None
+    assert collector.load(gemini / FREE_PATH)["quota"] is None
+    first = collector.dispatch(gemini, FREE_PACKET, NOW)
+    assert first["status"] == "ok" and first["last_success_at"] == first["attempted_at"]
+    assert (gemini / FREE_PATH).stat().st_mode & 0o777 == 0o600
+    for status in collector.GEMINI_FAILURES - {"not_free", "account_mismatch"}:
+        response = collector.dispatch(gemini, {**FREE_PACKET, "status": status}, NOW + timedelta(hours=1))
+        assert collector.load(gemini / FREE_PATH) == {
+            "schema": 1, "status": status, "attempted_at": response["attempted_at"],
+            "last_success_at": first["last_success_at"], "quota": QUOTA,
+        }
+    assert not (gemini / SNAPSHOT).exists()
+
+
+@pytest.mark.parametrize("change", [
+    {"status": "not_free"}, {"status": "account_mismatch"}, {"identity": digest(PROJECT)},
+])
+def test_ineligible_project_invalidates_quota_even_after_timeout(gemini, change):
+    assert collector.dispatch(gemini, FREE_PACKET, NOW)["status"] == "ok"
+    for response in [change, {"status": "timeout"}]:
+        result = collector.dispatch(gemini, {**FREE_PACKET, **response}, NOW)
+        assert result["status"] == response.get("status", "account_mismatch")
+        assert result["last_success_at"] is None and collector.load(gemini / FREE_PATH)["quota"] is None
+    assert collector.dispatch(gemini, FREE_PACKET, NOW)["status"] == "ok"
+    assert collector.load(gemini / FREE_PATH)["quota"] == QUOTA
+
+
+@pytest.mark.parametrize("change", [
+    {"tier": "paid"}, {"window_days": True}, {"window_days": 7}, {"project": FREE_ID},
+    {"models": []}, {"models": [MODEL] * 101}, {"models": [MODEL, MODEL]}, {"models": [None]},
+] + [{"models": [{**MODEL, **bad}]} for bad in [
+    {"name": "Other"}, {"name": "Gemini <tag>"}, {"name": "Gemini " + "A" * 74},
+    {"name": "Gemini\n"}, {"name": "Gemini 速率"}, {"url": FREE_ID},
+    {"name": "Gemini " + "A" * 24}, {"name": "GeminiExtra"},
+    {"tpm": [True, 1]}, {"rpd": [0.0, 1]}, {"rpm": [1, "2"]}, {"rpd": [0, 10**12 + 1]},
+    {"rpm": [None, 1]}, {"rpd": [-1, None]}, {"rpm": [1]}, {"rpm": [1, 2, 3]},
+    {"rpm": None, "tpm": [0, 0], "rpd": [0, 0]},
+]])
+def test_invalid_quota_preserves_last_measurement(gemini, change):
+    first = collector.dispatch(gemini, FREE_PACKET, NOW)
+    broken = {**FREE_PACKET, "quota": {**QUOTA, **change}}
+    assert collector.dispatch(gemini, broken, NOW + timedelta(hours=2))["status"] == "invalid_data"
+    state = collector.load(gemini / FREE_PATH)
+    assert state["quota"] == QUOTA and state["last_success_at"] == first["last_success_at"]
+
+
+def test_only_gemini_records_can_exceed_4_kib(gemini):
+    models = [{**MODEL, "name": f"Gemini {i} " + ("X" * 9 + " ") * 6 + "X" * 10,
+               "rpm": [10**12, 10**12], "tpm": [10**12, 10**12], "rpd": [10**12, 10**12]}
+              for i in range(100)]
+    large = {**FREE_PACKET, "quota": {**QUOTA, "models": models}}
+    assert 4096 < len(json.dumps(large)) < 32768
+    assert native(gemini, large)["status"] == "ok"
+    assert collector.load(gemini / FREE_PATH)["quota"]["models"] == models
+    for packet, padding in [(SETTINGS, 4096), (message(), 4096), (FREE_PACKET, 32768)]:
+        assert native(gemini, frame(json.dumps(packet).encode() + b" " * padding)) == HOST_ERROR

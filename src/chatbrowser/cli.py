@@ -375,7 +375,7 @@ class _PrivateBind(click.Command):
 
 
 @collector_group.command(name="bind", cls=_PrivateBind)
-@click.argument("source", type=click.Choice(["azure-student-credit", "openai-api-credit"]))
+@click.argument("source", type=click.Choice(["azure-student-credit", "openai-api-credit", "gemini-api-free"]))
 @click.option("--apply", is_flag=True, required=True, help="Store the digest of the identifier read from stdin.")
 def collector_bind(source: str, apply: bool) -> None:
     """Bind a source using a single identifier piped on stdin."""

@@ -6,6 +6,7 @@ import {setImmediate as tick} from "node:timers/promises";
 import {due, nextRun, timestamp} from "../../src/chatbrowser/extension/schedule.js";
 import {azure} from "../../src/chatbrowser/extension/azure.js";
 import {openai} from "../../src/chatbrowser/extension/openai.js";
+import {gemini} from "../../src/chatbrowser/extension/gemini.js";
 
 const events = {};
 const on = name => ({addListener: f => {events[name] = f;}});
@@ -35,6 +36,9 @@ globalThis.chrome = {
     if (func === openai.verify) {
       assert.equal(current,openai.verifyUrl);
       assert.deepEqual(args,[expected]);
+    } else if (func === gemini.read) {
+      assert.equal(current,gemini.url);
+      assert.deepEqual(args,[expected]);
     } else assert.equal(current,func===azure.read ? azure.url : openai.url);
     return [{result:results.shift()}];
   }},
@@ -43,7 +47,7 @@ const {collect} = await import("../../src/chatbrowser/extension/worker.js");
 const ok = {status:"ok",identity:expected};
 const row = {status:"ok",balance:{remaining_usd:"100"}};
 
-test("manifest key matches native host and restricts the two sites", async () => {
+test("manifest keeps the native host, two required sites and only one optional origin", async () => {
   const path = "../../src/chatbrowser/";
   const manifest = JSON.parse(await readFile(new URL(path+"extension/manifest.json",import.meta.url)));
   const hex = createHash("sha256").update(Buffer.from(manifest.key,"base64")).digest("hex").slice(0,32);
@@ -51,7 +55,26 @@ test("manifest key matches native host and restricts the two sites", async () =>
   const host = await readFile(new URL(path+"collector.py",import.meta.url),"utf8");
   assert.ok(host.includes("chrome-extension://"+id+"/"));
   assert.deepEqual(manifest.host_permissions,[azure,openai].map(s => new URL(s.url).origin+"/*"));
+  assert.deepEqual(manifest.optional_host_permissions,["https://aistudio.google.com/*"]);
+  assert.deepEqual(gemini.permission,{origins:manifest.optional_host_permissions});
   assert.deepEqual(manifest.permissions,["alarms","storage","scripting","nativeMessaging"]);
+});
+test("no background permission prompt and no AI Studio tab until access is granted", async t => {
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  let allowed = false;
+  chrome.permissions = {contains(permission) {
+    assert.deepEqual(permission,gemini.permission);
+    return allowed;
+  }};
+  const create = t.mock.method(chrome.tabs,"create");
+  assert.deepEqual(await collect(gemini,expected),{status:"browser_error"});
+  assert.equal(create.mock.calls.length,0);
+  allowed = true;
+  const observation = {...ok,quota:{tier:"free",window_days:1,models:[]}};
+  results = [observation];
+  assert.deepEqual(await collect(gemini,expected),observation);
+  assert.equal(create.mock.calls.length,1);
+  assert.equal(current,null);
 });
 test("daily alarm and catch-up schedule use Shanghai 09:00", () => {
   const now = Date.parse("2026-10-02T01:00:00Z");

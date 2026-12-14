@@ -1,8 +1,9 @@
 import { azure } from "./azure.js";
 import { openai } from "./openai.js";
+import { gemini } from "./gemini.js";
 import { alarm, due, nextRun } from "./schedule.js";
 
-const providers = [azure, openai];
+const providers = [azure, openai, gemini];
 const host = "org.chatarch.chatbrowser.credits";
 const failure = {status: "browser_error"};
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -52,10 +53,11 @@ async function probe(tabId, url, func, args) {
 export async function collect(source, expected) {
   let tabId;
   try {
+    if (source.permission && !await chrome.permissions.contains(source.permission)) return failure;
     const first = source.verifyUrl || source.url;
     const tab = await chrome.tabs.create({url: first, active: false});
     tabId = tab.id;
-    if (!source.verifyUrl) return await probe(tabId, first, source.read, []);
+    if (!source.verifyUrl) return await probe(tabId, first, source.read, expected ? [expected] : []);
     const check = () => probe(tabId, first, source.verify, [expected]);
     const before = await check();
     if (before.status !== "ok") return before;
