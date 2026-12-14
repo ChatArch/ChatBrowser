@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {createHash} from "node:crypto";
+import {setImmediate as tick} from "node:timers/promises";
+import {due, nextRun} from "../../src/chatbrowser/extension/schedule.js";
+import {azure} from "../../src/chatbrowser/extension/azure.js";
+import {openai} from "../../src/chatbrowser/extension/openai.js";
+
+const events = {};
+const on = name => ({addListener: f => {events[name] = f;}});
+const expected = "a".repeat(64);
+const storage = {}, requests = [], actions = [];
+let current, active = false, results = [], scheduled;
+globalThis.chrome = {
+  runtime: {
+    id: "local", onInstalled: on("install"), onStartup: on("startup"), onMessage: on("message"),
+    async sendNativeMessage(host, req) {
+      assert.equal(host, "org.chatarch.chatbrowser.credits");
+      requests.push(req);
+      if (req.op === "settings") return {ok:true,sources:[{id:azure.id},{id:openai.id,expected}]};
+      return {ok:true,status:req.status,attempted_at:new Date().toISOString(),last_success_at:null};
+    }
+  },
+  action: {setBadgeText: v => actions.push(v.text), setBadgeBackgroundColor() {}, setTitle() {}},
+  alarms: {onAlarm:on("alarm"), create: (name, alarm) => {scheduled = {name, ...alarm};}},
+  storage: {local:{get: () => structuredClone(storage), set: v => Object.assign(storage, structuredClone(v))}},
+  tabs: {
+    create(options) {assert.equal(options.active, false); current = options.url; return {id:33};},
+    get(id) {assert.equal(id,33); return {status:"complete",url:current,active};},
+    update(id, {url}) {assert.equal(id,33); current = url;},
+    remove(id) {assert.equal(id,33); current = null;},
+  },
+  scripting: {executeScript({func,args}) {
+    if (func === openai.verify) {
+      assert.equal(current,openai.verifyUrl);
+      assert.deepEqual(args,[expected]);
+    } else assert.equal(current,func===azure.read ? azure.url : openai.url);
+    return [{result:results.shift()}];
+  }},
+};
+const {collect} = await import("../../src/chatbrowser/extension/worker.js");
+const ok = {status:"ok",identity:expected};
+const row = {status:"ok",balance:{remaining_usd:"100"}};
+
+test("manifest key matches native host and restricts the two sites", async () => {
+  const path = "../../src/chatbrowser/";
+  const manifest = JSON.parse(await readFile(new URL(path+"extension/manifest.json",import.meta.url)));
+  const hex = createHash("sha256").update(Buffer.from(manifest.key,"base64")).digest("hex").slice(0,32);
+  const id = [...hex].map(c => String.fromCharCode(97+parseInt(c,16))).join("");
+  const host = await readFile(new URL(path+"collector.py",import.meta.url),"utf8");
+  assert.ok(host.includes("chrome-extension://"+id+"/"));
+  assert.deepEqual(manifest.host_permissions,[azure,openai].map(s => new URL(s.url).origin+"/*"));
+  assert.deepEqual(manifest.permissions,["alarms","storage","scripting","nativeMessaging"]);
+});
+test("daily alarm and catch-up schedule use Shanghai 09:00", () => {
+  const now = Date.parse("2026-10-02T01:00:00Z");
+  assert.equal(nextRun(now-1),now);
+  assert.equal(nextRun(now),now+86400000);
+  const last = {attempted_at:"2026-10-01T02:00:00Z",status:"auth_required"};
+  assert.equal(due(last,now-1),false);
+  assert.equal(due(last,now),true);
+  assert.equal(due(null,now),true);
+  assert.equal(due({...last,status:"running"},now-1),true);
+});
+test("first sync, duplicate events, catch-up, manual refresh and error badge", async t => {
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  results = [{...ok,...row},ok,row,ok];
+  events.install();
+  events.startup();
+  await tick();
+  assert.equal(current,null);
+  assert.equal(results.length,0);
+  assert.equal(scheduled.when,nextRun(Date.now()));
+  assert.equal(scheduled.periodInMinutes,1440);
+  assert.deepEqual(requests.map(r=>r.op),["settings","record","record"]);
+  assert.equal(requests[2].identity,expected);
+  assert.equal(storage.results[openai.id].status,"ok");
+  assert.equal(actions.at(-1),"");
+  assert.ok(!JSON.stringify(storage).includes("remaining_usd"));
+  events.alarm({name:scheduled.name});
+  await tick();
+  assert.equal(requests.filter(r=>r.op==="record").length,2);
+  results = Array(4).fill({status:"auth_required"});
+  events.message({op:"refresh",id:azure.id},{id:"local"},r=>assert.ok(r.ok));
+  await tick();
+  assert.equal(actions.at(-1),"!");
+  assert.equal(storage.results[azure.id].status,"auth_required");
+  assert.equal(storage.results[openai.id].status,"ok");
+  assert.equal(requests.at(-1).client,requests[0].client);
+});
+test("org change after reading a grant discards the row", async t => {
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  results = [ok,row,{...ok,identity:"b".repeat(64)}];
+  assert.deepEqual(await collect(openai,expected),{status:"account_mismatch"});
+  assert.equal(current,null);
+});
+test("do not close a user-activated tab", async t => {
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  active = true;
+  assert.deepEqual(await collect(azure),{status:"browser_error"});
+  assert.equal(current,azure.url);
+  active = false;
+});

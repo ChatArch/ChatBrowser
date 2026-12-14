@@ -57,7 +57,7 @@ def _parameter_piece(parameter: click.Parameter) -> str | None:
         option_names = [name for name in (*parameter.opts, *parameter.secondary_opts) if name.startswith("-")]
     if not option_names:
         return None
-    if parameter.is_flag or parameter.flag_value is not None:
+    if parameter.is_flag:
         piece = "/".join(option_names)
     else:
         piece = f"{'/'.join(option_names)} {_metavar(parameter)}"
@@ -337,6 +337,78 @@ def session_endpoint_command(session_id: str, output: str) -> None:
         _handle_error(exc)
     payload = {"session": session_id, "cdp_url": session["cdp_url"], "owned": session.get("owned", False)}
     _emit(payload, output=output, text=str(session["cdp_url"]))
+
+
+@main.group(name="collector")
+def collector_group() -> None:
+    """Manage the local Chrome subscription collector."""
+
+
+def _collector_installer():
+    import sys
+
+    if sys.platform != "darwin" and not sys.platform.startswith("linux"):
+        raise click.ClickException("The Chrome collector requires macOS or Linux.")
+    from chatbrowser import installer
+
+    return installer
+
+
+@collector_group.command(name="install")
+@click.option("--apply", is_flag=True, help="Write the Chrome collector files.")
+def collector_install(apply: bool) -> None:
+    """Preview or install the Chrome collector and native host."""
+    installer = _collector_installer()
+    try:
+        _emit(installer.install(apply))
+    except (OSError, ValueError, RecursionError):
+        raise click.ClickException("Installation blocked. Check permissions, symlinks and unmanaged files.") from None
+
+
+class _PrivateBind(click.Command):
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        # Click's default usage errors include unexpected arguments verbatim.
+        try:
+            return super().parse_args(ctx, args)
+        except click.UsageError:
+            raise click.UsageError("Specify the source and --apply. Pipe the identifier only on stdin.", ctx) from None
+
+
+@collector_group.command(name="bind", cls=_PrivateBind)
+@click.argument("source", type=click.Choice(["azure-student-credit", "openai-api-credit"]))
+@click.option("--apply", is_flag=True, required=True, help="Store the digest of the identifier read from stdin.")
+def collector_bind(source: str, apply: bool) -> None:
+    """Bind a source using a single identifier piped on stdin."""
+    installer = _collector_installer()
+    from chatbrowser import collector
+
+    stream = click.get_binary_stream("stdin")
+    if stream.isatty():
+        raise click.ClickException("Pipe one identifier to stdin.")
+    try:
+        value = stream.read(128)
+        if len(value) >= 128:
+            raise ValueError
+        collector.bind(installer.home(), source, value.decode("ascii").removesuffix("\n").removesuffix("\r"))
+    except (OSError, ValueError, RecursionError):
+        raise click.ClickException("Cannot bind source. Check identifier, existing binding and permissions.") from None
+    click.echo(f"Bound {source}.")
+
+
+@collector_group.command(name="status")
+@click.option("--output", default="text", show_default=True, type=OUTPUT_CHOICES)
+def collector_status(output: str) -> None:
+    """Show pairing, configured sources and collection times without identifiers."""
+    installer = _collector_installer()
+    try:
+        payload = installer.status()
+    except (OSError, ValueError, RecursionError):
+        raise click.ClickException("Cannot read collector status. Check local state and permissions.") from None
+    lines = ["paired: " + ("yes" if payload["paired"] else "no")]
+    for row in payload["sources"]:
+        lines.append(f"{row['source']}  bound={row['bound']}  status={row['status']}  "
+                     f"attempted_at={row['attempted_at'] or '-'}  last_success_at={row['last_success_at'] or '-'}")
+    _emit(payload, output=output, text="\n".join(lines))
 
 
 @main.command(name="connect")

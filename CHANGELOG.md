@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2026-12-14
+
+- Add the optional Chrome MV3 subscription collector and native host for Glance.
+- Add `collector install`, `collector bind` and `collector status` for local deployments.
+- Check Azure student and OpenAI project credits daily, retain verified balances on failure and show actionable status.
+
 ## 0.1.4 - 2026-08-12
 
 ### Changed

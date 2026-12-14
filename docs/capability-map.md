@@ -34,6 +34,7 @@
 | Profile 登记 | 已实现 / 已验证 | `chatbrowser profile create/show/list/path/status` | 只保存非敏感元数据，不读取 profile 内部状态。 |
 | 外部 CDP 接入 | 已实现 / 已验证 | `chatbrowser connect` | 登记已有本机 loopback CDP endpoint，`owned=false`。 |
 | Session endpoint 读取 | 已实现 / 已验证 | `chatbrowser session endpoint` | 面向 ChatPost / Wechatsync 的集成点。 |
+| Chrome 额度采集 | 已实现 | `chatbrowser collector` | 按来源绑定，经本机消息写入 Glance 私有快照。 |
 | ChatEnv 配置提供者 | 已实现 / 已验证 | `chatenv` entry point | 提供默认 backend 和 registry home schema。 |
 
 ## 不属于 ChatBrowser

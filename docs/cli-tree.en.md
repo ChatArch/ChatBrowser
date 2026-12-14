@@ -1,6 +1,6 @@
 # CLI Tree
 
-`chatbrowser` is the browser runtime metadata CLI. It discovers browser backends, registers profiles, registers local loopback CDP endpoints, and exposes session endpoints to higher-level tools. It does not own platform-account semantics and does not install dependencies.
+ChatBrowser provides browser backend discovery, profile metadata, local loopback CDP registration, session endpoint lookup and an optional Chrome subscription collector.
 
 Importable APIs are mapped in [Interface Tree](interface-tree.md). Package boundaries are tracked in [Capability Map](capability-map.md).
 
@@ -15,6 +15,7 @@ chatbrowser                  # ChatBrowser command-line entry
 ├── backend                  # Discover local browser backends
 ├── profile                  # Manage isolated browser profile metadata
 ├── session                  # Read registered browser sessions
+├── collector                # Install, bind and inspect the local Chrome collector
 ├── connect                  # Register an existing local loopback CDP endpoint without taking ownership
 └── disconnect               # Remove a local session record without closing external browsers
 ```
@@ -93,3 +94,21 @@ chatbrowser session endpoint <session-id> --output text|json
 | Implemented | Command, Python function, and tests exist |
 | Verified | Covered by local tests, CLI smoke, CI, or real-service practice |
 | Planned | Keep only boundary notes; do not write operation tutorials before implementation |
+
+## Chrome subscription collector
+
+Install the package in a persistent environment on macOS or Linux. In that environment run the following commands. The first command previews the paths. Each bind reads one identifier from a pipe (Azure subscription UUID or OpenAI project ID). Feed only the identifier, never a key or a login secret. Bind only the sources you need.
+
+```text
+chatbrowser collector install
+chatbrowser collector install --apply
+chatbrowser collector bind azure-student-credit --apply
+chatbrowser collector bind openai-api-credit --apply
+chatbrowser collector status --output json
+```
+
+Load the printed extension directory as an unpacked extension in the intended Chrome profile. The first profile pairs with the local host. Use the popup for individual checks or to reopen the provider for sign-in. Reload the extension after upgrading its files.
+
+The collector checks the Microsoft Sponsorships balance and OpenAI Platform Credit grants at installation and daily at 09:00 Shanghai time. Chrome catches up at startup. It verifies a single student subscription or a matching API project before and after reading a single available $200 grant. Ambiguous results fail closed. The extension cannot infer an available amount from a subscription price. The local host retains up to 90 observation dates and the last valid balance on failure. If Chrome stops running, Glance marks old observations overdue after 36 hours.
+
+The default runtime root is `~/.chatarch` (override with `CHATARCH_HOME`). The host, binding digests and extension live in `chatbrowser/collector`. The only Chrome registration is a Native Messaging manifest for this extension ID. Glance reads private snapshots at `glance/private/azure-student-credit/students.browser.json` and `glance/private/openai-api-credit/pro.browser.json`. Browser credentials and page contents stay in Chrome.

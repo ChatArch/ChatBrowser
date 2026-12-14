@@ -1,0 +1,211 @@
+"""Native Messaging host for the local subscription collector.
+
+Only pre-bound sources can publish. The client cannot choose a destination,
+return a URL, invoke commands, or hand arbitrary text to a Glance renderer.
+"""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import hmac
+import json
+import os
+from contextlib import contextmanager
+from datetime import date, datetime, timezone, timedelta
+from decimal import Decimal
+from pathlib import Path
+import re
+import struct
+import sys
+import tempfile
+
+HOST = "org.chatarch.chatbrowser.credits"
+ORIGIN = "chrome-extension://kniblikmmdgepnjjgmgpicejmbajbgoh/"
+SINKS = {"azure-student-credit": "students", "openai-api-credit": "pro"}
+FAILURES = {"auth_required", "account_mismatch", "invalid_data", "network_error", "timeout", "browser_error"}
+MONEY = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?")
+DIGEST = re.compile("[a-f0-9]{64}")
+LOCAL = timezone(timedelta(hours=8))
+
+
+def _directory(path: Path):
+    if path.is_symlink():
+        raise ValueError("unsafe directory")
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not path.is_dir() or path.stat().st_uid != os.getuid():
+        raise ValueError("unsafe owner")
+
+
+def atomic(path: Path, content: bytes, mode=0o600):
+    _directory(path.parent)
+    if path.is_symlink():
+        raise ValueError("unsafe file")
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        try:
+            os.fchmod(handle.fileno(), mode)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+            os.replace(handle.name, path)
+        finally:
+            Path(handle.name).unlink(missing_ok=True)
+
+
+def save(path, value):
+    atomic(path, (json.dumps(value, separators=(",", ":"), allow_nan=False) + "\n").encode())
+
+
+def load(path):
+    if path.is_symlink():
+        raise ValueError("unsafe path")
+    if not path.exists():
+        return {}
+    if not path.is_file() or path.stat().st_size > 65536:
+        raise ValueError("invalid file")
+    obj = json.loads(path.read_bytes())
+    if not isinstance(obj, dict):
+        raise ValueError("expected object")
+    return obj
+
+
+@contextmanager
+def exclusive(home: Path):
+    _directory(home / "chatbrowser")
+    folder = home / "chatbrowser/collector"
+    _directory(folder)
+    fd = os.open(folder / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield folder
+
+
+def binding(kind: str, identifier: str):
+    if kind == "azure-student-credit":
+        identifier = identifier.lower()
+        pattern = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
+    elif kind == "openai-api-credit":
+        pattern = r"proj_[A-Za-z0-9_-]{8,96}"
+    else:
+        raise ValueError("unsupported source")
+    if not re.fullmatch(pattern, identifier):
+        raise ValueError("invalid identity")
+    return hashlib.sha256(identifier.encode()).hexdigest()
+
+
+def bind(home, kind, identifier):
+    digest = binding(kind, identifier)
+    with exclusive(home) as folder:
+        path = folder / "bindings.json"
+        records = load(path)
+        if records.get(kind, digest) != digest:
+            raise ValueError("existing identity differs")
+        records[kind] = digest
+        save(path, records)
+
+
+def _balance(row, today):
+    fields = {"observed_on", "expires_on", "total_usd", "remaining_usd"}
+    if not isinstance(row, dict) or row.keys() != fields or not all(isinstance(v, str) for v in row.values()):
+        raise ValueError("invalid fields")
+    if not all(MONEY.fullmatch(row[k]) for k in ("total_usd", "remaining_usd")):
+        raise ValueError("invalid amount")
+    total = Decimal(row["total_usd"])
+    if total <= 0 or Decimal(row["remaining_usd"]) > total:
+        raise ValueError("invalid balance")
+    observed, expires = (date.fromisoformat(row[k]) for k in ("observed_on", "expires_on"))
+    if (observed > today or observed > expires or row["observed_on"] != observed.isoformat()
+            or row["expires_on"] != expires.isoformat()):
+        raise ValueError("invalid dates")
+    return row
+
+
+def _write(home, kind, expected, msg, now):
+    folder = home / "glance/private" / kind
+    for root in (home/"glance", home/"glance/private", folder):
+        _directory(root)
+    path = folder / (SINKS[kind] + ".browser.json")
+    prior = load(path)
+    today = now.astimezone(LOCAL).date()
+    stamp = now.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    history = [_balance(item, today) for item in prior.get("history", [])]
+    if prior and (prior.get("schema") != 1 or prior.get("balance") != (history[-1] if history else None)):
+        raise ValueError("invalid prior balance")
+    last = prior.get("last_success_at")
+    if last is not None:
+        last = datetime.fromisoformat(last.replace("Z", "+00:00")).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    status = msg["status"]
+    if status == "ok":
+        if not isinstance(msg.get("identity"), str) or not DIGEST.fullmatch(msg["identity"]) or not hmac.compare_digest(expected, msg["identity"]):
+            status = "account_mismatch"
+        else:
+            try:
+                row = _balance(msg.get("balance"), today)
+                if history and row["observed_on"] < history[-1]["observed_on"]:
+                    raise ValueError("stale page")
+                if kind == "openai-api-credit" and Decimal(row["total_usd"]) != Decimal("200"):
+                    raise ValueError("ambiguous grant")
+            except ValueError:
+                status = "invalid_data"
+            else:
+                if history and row["observed_on"] == history[-1]["observed_on"]:
+                    history.pop()
+                history.append(row)
+                last = stamp
+    elif status not in FAILURES:
+        raise ValueError("invalid status")
+    save(path, {"schema": 1, "status": status, "attempted_at": stamp, "last_success_at": last,
+                "balance": history[-1] if history else None, "history": history[-90:]})
+    return {"ok": True, "status": status, "attempted_at": stamp, "last_success_at": last}
+
+
+def dispatch(home: Path, msg, now=None):
+    if (not isinstance(msg, dict) or not isinstance(msg.get("client"), str)
+            or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", msg["client"])):
+        raise ValueError("invalid client")
+    with exclusive(home) as folder:
+        enabled = load(folder / "bindings.json")
+        if not enabled or any(k not in SINKS or not DIGEST.fullmatch(v) for k,v in enabled.items()):
+            raise ValueError("missing bindings")
+        client = hashlib.sha256(msg["client"].encode()).hexdigest()
+        pairing = folder / "paired.json"
+        previous = load(pairing)
+        if not previous:
+            if msg.get("op") != "settings" or msg.keys() != {"op", "client"}:
+                raise ValueError("not paired")
+            save(pairing, {"client": client})
+        elif previous.get("client") != client:
+            return {"ok": False, "error": "wrong_profile"}
+        if msg.get("op") == "settings" and msg.keys() == {"op", "client"}:
+            return {"ok": True, "sources": [{"id": k, **({"expected": v} if k == "openai-api-credit" else {})}
+                                             for k,v in enabled.items()]}
+        if (msg.get("op") != "record" or msg.get("id") not in enabled
+                or msg.keys() - {"op", "client", "id", "status", "identity", "balance"}):
+            raise ValueError("bad message")
+        kind = msg["id"]
+        return _write(home, kind, enabled[kind], msg, now or datetime.now(timezone.utc))
+
+
+def serve(home, origin, reader, writer):
+    if origin != ORIGIN:
+        return 1
+    try:
+        size, = struct.unpack("=I", reader.read(4))
+        if not 0 < size <= 4096:
+            raise ValueError("invalid length")
+        body = reader.read(size)
+        if len(body) != size:
+            raise ValueError("truncated")
+        response = dispatch(home, json.loads(body))
+    except (KeyError, ValueError, TypeError, RecursionError, OSError, OverflowError, struct.error):
+        response = {"ok": False, "error": "host_error"}
+    payload = json.dumps(response).encode()
+    writer.write(struct.pack("=I", len(payload)) + payload)
+    writer.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(1)
+    sys.exit(serve(Path(os.getenv("CHATARCH_HOME", Path.home()/".chatarch")), sys.argv[1],
+                   sys.stdin.buffer, sys.stdout.buffer))
