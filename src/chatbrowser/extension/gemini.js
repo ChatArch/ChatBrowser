@@ -85,6 +85,7 @@ export const gemini = {
     }
 
     const allowed = /^(?:Gemini|Gemma|Lyria|Antigravity|Genie|Nano Banana|Deep Research|Computer Use)(?: [A-Za-z0-9 .()/+-]+)?$/;
+    const identifier = /[A-Za-z0-9_-]{24,}|\d{9,}|\bprojects?(?:id)?\b/i;
     const models = [], seen = new Set();
     for (const row of matches[0]) {
       const values = cells(row);
@@ -94,7 +95,7 @@ export const gemini = {
       const dimensions = values.slice(2, 5).map(metric);
       if (dimensions.includes(undefined)) return invalid;
       if (!dimensions.some(pair => pair && (pair[1] === null || pair[1] > 0))) continue;
-      if (name.length > 80 || !allowed.test(name) || /[A-Za-z0-9_-]{24,}/.test(name)
+      if (name.length > 80 || !allowed.test(name) || identifier.test(name)
           || seen.has(name.toLowerCase()) || models.length >= 100) return invalid;
       seen.add(name.toLowerCase());
       const [rpm, tpm, rpd] = dimensions;

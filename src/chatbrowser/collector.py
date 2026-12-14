@@ -26,6 +26,7 @@ SINKS = {"azure-student-credit": "students", "openai-api-credit": "pro", GEMINI:
 MODEL_NAME = re.compile(
     r"(?:Gemini|Gemma|Lyria|Antigravity|Genie|Nano Banana|Deep Research|Computer Use)(?: [A-Za-z0-9 .()/+-]+)?"
 )
+IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{24,}|\d{9,}|\bprojects?(?:id)?\b", re.I)
 FAILURES = {"auth_required", "account_mismatch", "invalid_data", "network_error", "timeout", "browser_error"}
 GEMINI_FAILURES = FAILURES | {"not_free"}
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?")
@@ -137,7 +138,7 @@ def _quota(row):
             raise ValueError("invalid model")
         name = model["name"]
         if (not isinstance(name, str) or len(name) > 80 or not MODEL_NAME.fullmatch(name)
-                or " ".join(name.split()) != name or re.search(r"[A-Za-z0-9_-]{24,}", name) or name.lower() in seen):
+                or " ".join(name.split()) != name or IDENTIFIER.search(name) or name.lower() in seen):
             raise ValueError("invalid model name")
         seen.add(name.lower())
         available = False

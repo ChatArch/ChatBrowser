@@ -92,6 +92,11 @@ test("invalid measurements and untrusted names never become free-tier observatio
     assert.deepEqual(await page({models:[[...first.slice(0,2),bad,...first.slice(3)]]}).read(), invalid);
   }
   const renamed = name => [name,...first.slice(1)];
+  for (const label of ["123456789", "v123456789012x", "Project", "/projects/example",
+                       "Project ID 314", "Project-ID.bin", "projectId"]) {
+    assert.deepEqual(await page({models:[renamed("Gemini " + label)]}).read(), invalid);
+  }
+  assert.equal((await page({models:[renamed("Gemini Preview 20261215")]}).read()).status, "ok");
   for (const models of [[first,first], [renamed("Gemini " + "x".repeat(24))], [renamed("Gemini-user")],
                         [renamed("Gemini 4 <id>")], [renamed("Other")], [first.slice(0,5)],
                         [[first[0],"Live API","0 / 0","-","0 / 0",""]],

@@ -1,10 +1,11 @@
 # Changelog
 
-## 0.2.1.dev0 - Unreleased
+## 0.2.1.dev1 - Unreleased
 
 - Add an opt-in Google AI Studio collector for project-level Gemini API free-tier peaks and limits.
 - Keep the two existing Chrome origins and pairing unchanged. Extension 0.2.1 requests the AI Studio origin through the popup only.
 - Validate bounded model snapshots separately from monetary credits and clear observations for ineligible or mismatched projects.
+- Reject long numeric identifiers and project ID fields in model names before sending or storing them.
 
 ## 0.2.0 - 2026-12-14
 

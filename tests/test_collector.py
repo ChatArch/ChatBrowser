@@ -244,6 +244,9 @@ def test_ineligible_project_invalidates_quota_even_after_timeout(gemini, change)
     {"name": "Other"}, {"name": "Gemini <tag>"}, {"name": "Gemini " + "A" * 74},
     {"name": "Gemini\n"}, {"name": "Gemini 速率"}, {"url": FREE_ID},
     {"name": "Gemini " + "A" * 24}, {"name": "GeminiExtra"},
+    {"name": "Gemini 123456789"}, {"name": "Gemma v123456789012x"},
+    {"name": "Gemini Project"}, {"name": "Gemini /projects/example"},
+    {"name": "Gemini Project ID 314"}, {"name": "Gemini Project-ID.bin"}, {"name": "Gemini projectId"},
     {"tpm": [True, 1]}, {"rpd": [0.0, 1]}, {"rpm": [1, "2"]}, {"rpd": [0, 10**12 + 1]},
     {"rpm": [None, 1]}, {"rpd": [-1, None]}, {"rpm": [1]}, {"rpm": [1, 2, 3]},
     {"rpm": None, "tpm": [0, 0], "rpd": [0, 0]},
@@ -254,6 +257,12 @@ def test_invalid_quota_preserves_last_measurement(gemini, change):
     assert collector.dispatch(gemini, broken, NOW + timedelta(hours=2))["status"] == "invalid_data"
     state = collector.load(gemini / FREE_PATH)
     assert state["quota"] == QUOTA and state["last_success_at"] == first["last_success_at"]
+
+
+def test_model_date_suffix_still_allowed(gemini):
+    model = {**MODEL, "name": "Gemini Preview 20261215"}
+    packet = {**FREE_PACKET, "quota": {**QUOTA, "models": [model]}}
+    assert collector.dispatch(gemini, packet, NOW)["status"] == "ok"
 
 
 def test_only_gemini_records_can_exceed_4_kib(gemini):
