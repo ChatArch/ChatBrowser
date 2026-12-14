@@ -86,6 +86,7 @@ def test_unexpected_edits_are_not_overwritten(sandbox):
     ("azure-student-credit", "01234567-89ab-cdef-0123-456789abcdef"),
     ("openai-api-credit", "proj_TestOnly00000"),
     ("gemini-api-free", "unit-test-free-1234"),
+    ("gemini-ultra-credit", "a1" * 32),
 ])
 def test_private_binding_and_status(sandbox, kind, identifier):
     from chatbrowser import collector

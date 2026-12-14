@@ -7,6 +7,7 @@ import {due, nextRun, timestamp} from "../../src/chatbrowser/extension/schedule.
 import {azure} from "../../src/chatbrowser/extension/azure.js";
 import {openai} from "../../src/chatbrowser/extension/openai.js";
 import {gemini} from "../../src/chatbrowser/extension/gemini.js";
+import {ultra} from "../../src/chatbrowser/extension/ultra.js";
 
 const events = {};
 const on = name => ({addListener: f => {events[name] = f;}});
@@ -36,8 +37,8 @@ globalThis.chrome = {
     if (func === openai.verify) {
       assert.equal(current,openai.verifyUrl);
       assert.deepEqual(args,[expected]);
-    } else if (func === gemini.read) {
-      assert.equal(current,gemini.url);
+    } else if (func === gemini.read || func === ultra.read) {
+      assert.equal(current,func===gemini.read ? gemini.url : ultra.url);
       assert.deepEqual(args,[expected]);
     } else assert.equal(current,func===azure.read ? azure.url : openai.url);
     return [{result:results.shift()}];
@@ -47,7 +48,7 @@ const {collect} = await import("../../src/chatbrowser/extension/worker.js");
 const ok = {status:"ok",identity:expected};
 const row = {status:"ok",balance:{remaining_usd:"100"}};
 
-test("manifest keeps the native host, two required sites and only one optional origin", async () => {
+test("manifest keeps the native host and isolates the two optional Google origins", async () => {
   const path = "../../src/chatbrowser/";
   const manifest = JSON.parse(await readFile(new URL(path+"extension/manifest.json",import.meta.url)));
   const hex = createHash("sha256").update(Buffer.from(manifest.key,"base64")).digest("hex").slice(0,32);
@@ -55,8 +56,10 @@ test("manifest keeps the native host, two required sites and only one optional o
   const host = await readFile(new URL(path+"collector.py",import.meta.url),"utf8");
   assert.ok(host.includes("chrome-extension://"+id+"/"));
   assert.deepEqual(manifest.host_permissions,[azure,openai].map(s => new URL(s.url).origin+"/*"));
-  assert.deepEqual(manifest.optional_host_permissions,["https://aistudio.google.com/*"]);
-  assert.deepEqual(gemini.permission,{origins:manifest.optional_host_permissions});
+  assert.deepEqual(manifest.optional_host_permissions,["https://aistudio.google.com/*","https://me.developers.google.com/*"]);
+  for (const [index, source] of [gemini,ultra].entries()) {
+    assert.deepEqual(source.permission,{origins:[manifest.optional_host_permissions[index]]});
+  }
   assert.deepEqual(manifest.permissions,["alarms","storage","scripting","nativeMessaging"]);
 });
 test("no background permission prompt and no AI Studio tab until access is granted", async t => {
@@ -226,4 +229,30 @@ test("ungranted Gemini skips startup and daily writes, refreshes on grant and pr
   assert.equal(records.length,4);
   assert.deepEqual(storage.results[gemini.id],old);
   assert.equal(actions.at(-1),"!");
+});
+
+test("the two Google origins are checked independently and never store grant details in Chrome", async t => {
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  const records = [];
+  const sources = [gemini,ultra].map(({id})=>({id,expected}));
+  t.mock.method(chrome.runtime,"sendNativeMessage",(_,message)=>{
+    if (message.op==="settings") return {ok:true,sources};
+    records.push(message);
+    return {ok:true,status:"ok",attempted_at:new Date().toISOString(),last_success_at:null};
+  });
+  const tabs = t.mock.method(chrome.tabs,"create");
+  for (const granted of [gemini,ultra]) {
+    chrome.permissions = {contains:permission=>permission===granted.permission};
+    storage.results = {};
+    results = [granted===ultra ? {...ok,grant:{monthly_usd:40}} : {...ok,quota:{tier:"free"}}];
+    events.startup();
+    await tick();
+    assert.equal(records.at(-1).id,granted.id);
+    assert.deepEqual(storage.enabled,[gemini.id,ultra.id]);
+    assert.deepEqual(Object.keys(storage.results),[granted.id]);
+    assert.equal(actions.at(-1),"");
+    assert.ok(!JSON.stringify(storage).includes("monthly_usd"));
+  }
+  assert.deepEqual(tabs.mock.calls.map(c=>c.arguments[0].url),[gemini.url,"https://me.developers.google.com/benefits"]);
+  assert.equal(records.length,2);
 });

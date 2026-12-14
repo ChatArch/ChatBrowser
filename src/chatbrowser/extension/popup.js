@@ -1,9 +1,6 @@
 import { alarm, timestamp } from "./schedule.js";
-import { azure } from "./azure.js";
-import { openai } from "./openai.js";
-import { gemini } from "./gemini.js";
+import { providers, canRead } from "./providers.js";
 
-const providers = [azure, openai, gemini];
 const labels = new Map([
   ["ok", ["已同步", "ok"]],
   ["running", ["采集中", "busy"]],
@@ -12,8 +9,7 @@ const labels = new Map([
   ["invalid_data", ["无法核对", "warn", "请打开官方余额页，检查额度和有效期。"]],
   ["network_error", ["连接失败", "warn", "请检查网络连接后再刷新。"]],
   ["timeout", ["采集超时", "warn", "请确认官方页面可以访问，然后刷新。"]],
-  ["permission", ["需要授权", "warn", "点击授权，允许扩展读取 Google AI Studio 的项目速率限制。"]],
-  ["quota_invalid", ["无法核对", "warn", "请检查官方速率限制页是否显示免费层级和过去 1 天的用量。"]],
+  ["permission", ["需要授权", "warn"]],
   ["not_free", ["未确认免费层级", "warn", "请在 Google AI Studio 检查已绑定项目的层级。"]],
   ["browser_error", ["采集失败", "warn", "请检查浏览器是否允许扩展访问官方页面。"]],
   ["host_error", ["同步失败", "warn", "请检查本机 ChatBrowser 连接。"]],
@@ -35,7 +31,7 @@ async function refresh(source, button) {
   try {
     // The request must originate in the click handler, never from an alarm.
     if (source.permission && !await chrome.permissions.request(source.permission)) {
-      announce("未授权 Google AI Studio，其他来源仍可正常采集。");
+      announce("未授权 " + source.site + "，其他来源仍可正常采集。");
       return;
     }
     const reply = await chrome.runtime.sendMessage({op: "refresh", id: source.id});
@@ -52,7 +48,7 @@ function cardFor(source) {
   const card = template.content.firstElementChild.cloneNode(true);
   card.querySelector("h2").textContent = source.title;
   card.querySelector("a").href = source.url;
-  const link = source === gemini ? "官方速率限制" : "官方余额";
+  const link = source.link ?? "官方余额";
   card.querySelector("a span").textContent = link;
   card.querySelector("a").setAttribute("aria-label", source.title + " " + link);
   const button = card.querySelector("button");
@@ -75,9 +71,12 @@ async function render() {
   const active = providers.filter(source => enabled.includes(source.id));
   empty.hidden = active.length > 0 || Boolean(error);
   empty.textContent = "尚未配置采集来源。";
-  const needsAccess = active.includes(gemini) && !await gemini.canRead();
+  const needsAccess = new Set();
+  for (const source of active) {
+    if (!await canRead(source)) needsAccess.add(source);
+  }
   blocked = wrongProfile || (!error && active.some(source =>
-    !(source === gemini && needsAccess) && results[source.id]?.status === "running"));
+    !needsAccess.has(source) && results[source.id]?.status === "running"));
   for (const [id, card] of cards) {
     if (!enabled.includes(id)) {
       card.remove();
@@ -88,10 +87,11 @@ async function render() {
     const card = cardFor(source);
     const result = results[source.id] ?? {};
     let status = error && result.status === "running" ? "host_error" : result.status;
-    if (source === gemini && status === "invalid_data") status = "quota_invalid";
-    if (source === gemini && needsAccess) status = "permission";
-    const [label, state, hint] = labels.get(status) ??
+    if (needsAccess.has(source)) status = "permission";
+    const [label, state, defaultHint] = labels.get(status) ??
       (result.status ? ["待检查", "warn"] : ["待采集", "idle"]);
+    const hint = status === "permission" ? source.permissionHint :
+      status === "invalid_data" ? source.invalidHint ?? defaultHint : defaultHint;
     card.dataset.state = state;
     card.querySelector(".badge").textContent = label;
     const detail = card.querySelector(".hint");

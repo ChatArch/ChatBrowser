@@ -5,13 +5,10 @@ export const gemini = {
   url: "https://aistudio.google.com/rate-limit?timeRange=last-1-day",
   permission: {origins: ["https://aistudio.google.com/*"]},
 
-  async canRead() {
-    try {
-      return await chrome.permissions.contains(this.permission);
-    } catch {
-      return false;
-    }
-  },
+  site: "Google AI Studio",
+  link: "官方速率限制",
+  permissionHint: "允许读取 Google AI Studio 的项目速率限制。",
+  invalidHint: "请检查官方速率限制页是否显示免费层级和过去 1 天的用量。",
 
   read: async function (expected) {
     const pending = {status: "pending"};

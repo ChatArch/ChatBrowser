@@ -87,7 +87,7 @@ chatbrowser
 │   └── endpoint <session-id>
 ├── collector
 │   ├── install [--apply]
-│   ├── bind azure-student-credit|openai-api-credit|gemini-api-free --apply
+│   ├── bind azure-student-credit|openai-api-credit|gemini-api-free|gemini-ultra-credit --apply
 │   └── status [--output text|json]
 ├── connect
 └── disconnect <session-id>
@@ -107,7 +107,7 @@ Keep the CLI thin when adding commands: implement importable Python APIs first, 
 
 ## Chrome subscription collector
 
-Install the package in a persistent environment on macOS or Linux. In that environment run the following commands. The first command previews the paths. Each bind reads one identifier from a pipe (Azure subscription UUID, OpenAI project ID or Google Cloud project ID). Feed only the identifier, never a key or a login secret. Bind only the sources you need.
+Install the package in a persistent environment on macOS or Linux. In that environment run the following commands. The first command previews the paths. Each bind reads one identifier from a pipe (Azure subscription UUID, OpenAI project ID, Google Cloud project ID or the account digest described below). Feed only the identifier, never a key or a login secret. Bind only the sources you need.
 
 ```text
 chatbrowser collector install
@@ -115,6 +115,7 @@ chatbrowser collector install --apply
 chatbrowser collector bind azure-student-credit --apply
 chatbrowser collector bind openai-api-credit --apply
 chatbrowser collector bind gemini-api-free --apply
+chatbrowser collector bind gemini-ultra-credit --apply
 chatbrowser collector status --output json
 ```
 
@@ -125,5 +126,9 @@ The collector checks the Microsoft Sponsorships balance and OpenAI Platform Cred
 For Gemini, bind the project ID shown in the [Google AI Studio rate limits](https://aistudio.google.com/rate-limit?timeRange=last-1-day) URL. Keep that free-tier project selected. Click **授权并刷新** in the popup to grant access to `aistudio.google.com`. The collector checks the selected project's SHA-256 digest and the one-day free-tier view. It only expands the model list. It never needs an API key, sends a generation request or changes projects or billing. Until you grant access or if you revoke it, scheduled checks skip AI Studio and keep the last observation. Other sources still update the toolbar badge. Granting access in the popup starts a refresh immediately.
 
 The private snapshot at `glance/private/gemini-api-free/free.browser.json` records per-model peaks and limits for RPM, TPM and RPD over the past day. A dash means the metric was unavailable. An unlimited denominator remains distinct. Tools and models with no free limits are excluded. These peaks cannot establish a current remaining balance. Temporary failures preserve the last valid observation. The host clears it on `account_mismatch` or `not_free`.
+
+For Google AI Ultra, pipe only the 64 lowercase hexadecimal characters of the SHA-256 digest of the trimmed, lowercased sign-in email to `collector bind gemini-ultra-credit --apply`. Plain email addresses are rejected. In the popup, grant separate access to `me.developers.google.com`. This permission is independent of AI Studio. Skipping or revoking it pauses only this source.
+
+The reader checks the account button and current $40 card on the [Google Developer Program benefits page](https://me.developers.google.com/benefits). It currently recognizes the Chinese layout. It never clicks, selects a billing account or applies credits. The private file `glance/private/gemini-ultra-credit/ultra.browser.json` includes the grant month, face value, expiry, application status and whether billing is available. It contains no spendable balance, email address or billing account ID. A mismatched account, expired or past-month card, or unverified form clears the old grant. Temporary connection failures preserve a current observation with a failure status.
 
 The default runtime root is `~/.chatarch` (override with `CHATARCH_HOME`). The host, binding digests and extension live in `chatbrowser/collector`. The only Chrome registration is a Native Messaging manifest for this extension ID. Glance reads private snapshots at `glance/private/azure-student-credit/students.browser.json` and `glance/private/openai-api-credit/pro.browser.json`. Browser credentials and page contents stay in Chrome.

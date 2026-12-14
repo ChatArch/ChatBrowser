@@ -26,4 +26,4 @@ def test_tree_option_prints_registered_runtime_cli_tree():
     assert "├── connect --cdp-url CDP-URL --as-session-name SESSION-ID" in result.output
     assert "└── disconnect SESSION-ID [--output text|json]" in result.output
     assert "├── collector  # Manage the local Chrome subscription collector" in result.output
-    assert "│   ├── bind azure-student-credit|openai-api-credit|gemini-api-free --apply" in result.output
+    assert "│   ├── bind azure-student-credit|openai-api-credit|gemini-api-free|gemini-ultra-credit --apply" in result.output

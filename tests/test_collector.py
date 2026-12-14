@@ -275,3 +275,71 @@ def test_only_gemini_records_can_exceed_4_kib(gemini):
     assert collector.load(gemini / FREE_PATH)["quota"]["models"] == models
     for packet, padding in [(SETTINGS, 4096), (message(), 4096), (FREE_PACKET, 32768)]:
         assert native(gemini, frame(json.dumps(packet).encode() + b" " * padding)) == HOST_ERROR
+
+
+ULTRA = "gemini-ultra-credit"
+ULTRA_PATH = Path("glance/private/gemini-ultra-credit/ultra.browser.json")
+ACCOUNT_DIGEST = digest("fixture@example.invalid")
+GRANT_TIME = datetime(2026, 12, 15, 5, tzinfo=timezone.utc)
+GRANT = {"month": "2026-12", "monthly_usd": 40, "expires_on": "2027-12-15",
+         "applied": False, "billing_available": False}
+ULTRA_PACKET = {"op": "record", "client": CLIENT, "id": ULTRA, "status": "ok",
+                "identity": ACCOUNT_DIGEST, "grant": GRANT}
+
+
+@pytest.fixture
+def ultra(gemini):
+    collector.bind(gemini, ULTRA, ACCOUNT_DIGEST)
+    assert native(gemini, SETTINGS)["sources"][-1] == {"id": ULTRA, "expected": ACCOUNT_DIGEST}
+    return gemini
+
+
+def test_ultra_only_binds_a_digest_and_never_saves_account_identifiers(ultra):
+    for value in ("fixture@example.invalid", ACCOUNT_DIGEST.upper(), ACCOUNT_DIGEST[:-1], digest("wrong")):
+        with pytest.raises(ValueError):
+            collector.bind(ultra, ULTRA, value)
+    for packet in [{**ULTRA_PACKET, "balance": CREDIT}, {**ULTRA_PACKET, "quota": QUOTA},
+                   {**ULTRA_PACKET, "account": "PRIVATE_CANARY"}, {**FREE_PACKET, "grant": GRANT}]:
+        assert native(ultra, packet) == HOST_ERROR
+    assert native(ultra, frame(json.dumps(ULTRA_PACKET).encode() + b" " * 4096)) == HOST_ERROR
+    assert not (ultra / ULTRA_PATH).exists()
+    saved = collector.dispatch(ultra, ULTRA_PACKET, GRANT_TIME)
+    assert saved["status"] == "ok"
+    path = ultra / ULTRA_PATH
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert collector.load(path) == {"schema": 1, "status": "ok", "grant": GRANT,
+                                    "attempted_at": saved["attempted_at"], "last_success_at": saved["attempted_at"]}
+    assert not (ultra / FREE_PATH).exists()
+    assert ACCOUNT_DIGEST not in json.dumps(saved) + path.read_text()
+
+
+@pytest.mark.parametrize("change", [
+    {"month": "2026-11"}, {"month": "2026-13"}, {"month": "2027-01"}, {"month": None},
+    {"expires_on": "2026-12-14"}, {"expires_on": "2027-02-29"}, {"expires_on": "20271215"},
+    {"expires_on": 20271215}, {"monthly_usd": 40.0}, {"monthly_usd": 41}, {"monthly_usd": "$40"},
+    {"applied": True}, {"billing_available": 0}, {"applied": 0}, {"applied": None},
+    {"account": "PRIVATE_CANARY"}, {"remaining_usd": 40},
+])
+def test_invalid_ultra_grant_erases_unverified_state(ultra, change):
+    assert collector.dispatch(ultra, ULTRA_PACKET, GRANT_TIME)["status"] == "ok"
+    result = collector.dispatch(ultra, {**ULTRA_PACKET, "grant": {**GRANT, **change}}, GRANT_TIME)
+    assert result["status"] == "invalid_data" and result["last_success_at"] is None
+    assert collector.load(ultra / ULTRA_PATH)["grant"] is None
+
+
+def test_ultra_temporary_failure_account_change_and_new_month(ultra):
+    for applied in [False, True]:
+        grant = {**GRANT, "applied": applied, "billing_available": True}
+        first = collector.dispatch(ultra, {**ULTRA_PACKET, "grant": grant}, GRANT_TIME)
+        assert first["status"] == "ok"
+        timeout = {**ULTRA_PACKET, "status": "timeout"}
+        outage = collector.dispatch(ultra, timeout, GRANT_TIME + timedelta(days=1))
+        assert outage["last_success_at"] == first["last_success_at"]
+        assert collector.load(ultra / ULTRA_PATH)["grant"] == grant
+        changed = collector.dispatch(ultra, {**ULTRA_PACKET, "identity": digest("wrong")}, GRANT_TIME)
+        assert changed["status"] == "account_mismatch" and changed["last_success_at"] is None
+        assert collector.load(ultra / ULTRA_PATH)["grant"] is None
+    collector.dispatch(ultra, ULTRA_PACKET, GRANT_TIME)
+    new_month = datetime(2026, 12, 31, 16, tzinfo=timezone.utc)
+    assert collector.dispatch(ultra, timeout, new_month)["last_success_at"] is None
+    assert collector.load(ultra / ULTRA_PATH)["grant"] is None

@@ -375,10 +375,12 @@ class _PrivateBind(click.Command):
 
 
 @collector_group.command(name="bind", cls=_PrivateBind)
-@click.argument("source", type=click.Choice(["azure-student-credit", "openai-api-credit", "gemini-api-free"]))
+@click.argument("source", type=click.Choice([
+    "azure-student-credit", "openai-api-credit", "gemini-api-free", "gemini-ultra-credit",
+]))
 @click.option("--apply", is_flag=True, required=True, help="Store the digest of the identifier read from stdin.")
 def collector_bind(source: str, apply: bool) -> None:
-    """Bind a source using a single identifier piped on stdin."""
+    """Bind via stdin. For gemini-ultra-credit pipe only the SHA-256 hex digest of the trimmed lowercase email."""
     installer = _collector_installer()
     from chatbrowser import collector
 

@@ -1,9 +1,6 @@
-import { azure } from "./azure.js";
-import { openai } from "./openai.js";
-import { gemini } from "./gemini.js";
+import { providers, canRead } from "./providers.js";
 import { alarm, due, nextRun } from "./schedule.js";
 
-const providers = [azure, openai, gemini];
 const host = "org.chatarch.chatbrowser.credits";
 const failure = {status: "browser_error"};
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -53,7 +50,7 @@ async function probe(tabId, url, func, args) {
 export async function collect(source, expected) {
   let tabId;
   try {
-    if (source.permission && !await source.canRead()) return failure;
+    if (!await canRead(source)) return failure;
     const first = source.verifyUrl || source.url;
     const tab = await chrome.tabs.create({url: first, active: false});
     tabId = tab.id;
@@ -105,14 +102,14 @@ async function sync(only) {
   const monitored = new Set();
   for (const {id, expected} of sources) {
     const source = providers.find(p => p.id === id);
-    if (!source || (source.permission && !await source.canRead())) continue;
+    if (!source || !await canRead(source)) continue;
     monitored.add(id);
     if (only ? only !== id : !due(results[id], Date.now())) continue;
     const previous = results[id];
     results[id] = {...previous, status: "running"};
     await storage.set({results});
     const result = await collect(source, expected);
-    if (source.permission && !await source.canRead()) {
+    if (!await canRead(source)) {
       // Permission was withdrawn while the tab was loading.
       monitored.delete(id);
       if (previous) results[id] = previous;

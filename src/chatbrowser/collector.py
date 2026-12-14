@@ -22,7 +22,9 @@ import tempfile
 HOST = "org.chatarch.chatbrowser.credits"
 ORIGIN = "chrome-extension://kniblikmmdgepnjjgmgpicejmbajbgoh/"
 GEMINI = "gemini-api-free"
-SINKS = {"azure-student-credit": "students", "openai-api-credit": "pro", GEMINI: "free"}
+ULTRA = "gemini-ultra-credit"
+SINKS = {"azure-student-credit": "students", "openai-api-credit": "pro", GEMINI: "free", ULTRA: "ultra"}
+GOOGLE_FIELDS = {GEMINI: "quota", ULTRA: "grant"}
 MODEL_NAME = re.compile(
     r"(?:Gemini|Gemma|Lyria|Antigravity|Genie|Nano Banana|Deep Research|Computer Use)(?: [A-Za-z0-9 .()/+-]+)?"
 )
@@ -93,6 +95,9 @@ def binding(kind: str, identifier: str):
         pattern = r"proj_[A-Za-z0-9_-]{8,96}"
     elif kind == GEMINI:
         pattern = r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
+    elif kind == ULTRA and DIGEST.fullmatch(identifier):
+        # Only a precomputed SHA-256 digest may cross the account boundary.
+        return identifier
     else:
         raise ValueError("unsupported source")
     if not re.fullmatch(pattern, identifier):
@@ -155,6 +160,26 @@ def _quota(row):
     return row
 
 
+def _grant(row):
+    # A monthly entitlement never establishes a spendable balance.
+    fields = {"month", "monthly_usd", "expires_on", "applied", "billing_available"}
+    if (not isinstance(row, dict) or row.keys() != fields
+            or not isinstance(row["month"], str) or not re.fullmatch(r"20[0-9]{2}-(?:0[1-9]|1[0-2])", row["month"])
+            or type(row["monthly_usd"]) is not int or row["monthly_usd"] != 40
+            or type(row["applied"]) is not bool or type(row["billing_available"]) is not bool
+            or (row["applied"] and not row["billing_available"])
+            or not isinstance(row["expires_on"], str)):
+        raise ValueError("invalid grant")
+    expiry = date.fromisoformat(row["expires_on"])
+    if expiry.isoformat() != row["expires_on"] or row["expires_on"][:7] < row["month"]:
+        raise ValueError("invalid expiration")
+    return row
+
+
+def _current_grant(grant, today):
+    return grant["month"] == today.isoformat()[:7] and grant["expires_on"] >= today.isoformat()
+
+
 def _write(home, kind, expected, msg, now):
     folder = home / "glance/private" / kind
     for root in (home/"glance", home/"glance/private", folder):
@@ -173,25 +198,31 @@ def _write(home, kind, expected, msg, now):
             status = "account_mismatch"
     elif status not in (GEMINI_FAILURES if kind == GEMINI else FAILURES):
         raise ValueError("invalid status")
-    if kind == GEMINI:
-        quota = prior.get("quota")
-        if prior and (prior.keys() != {"schema", "status", "attempted_at", "last_success_at", "quota"}
-                      or prior["schema"] != 1 or (quota is None) != (last is None)):
-            raise ValueError("invalid prior quota")
-        if quota is not None:
-            _quota(quota)
-        # A later transport error must not resurrect an ineligible project.
-        if status in {"not_free", "account_mismatch"}:
-            quota = last = None
-        elif status == "ok":
+    today = now.astimezone(LOCAL).date()
+    if kind in GOOGLE_FIELDS:
+        field = GOOGLE_FIELDS[kind]
+        validate = _grant if kind == ULTRA else _quota
+        observation = prior.get(field)
+        if prior and (prior.keys() != {"schema", "status", "attempted_at", "last_success_at", field}
+                      or prior["schema"] != 1 or (observation is None) != (last is None)):
+            raise ValueError("invalid prior observation")
+        if observation is not None:
+            validate(observation)
+            if kind == ULTRA and not _current_grant(observation, today):
+                observation = last = None
+        if status == "ok":
             try:
-                quota = _quota(msg.get("quota"))
+                observation = validate(msg.get(field))
+                if kind == ULTRA and not _current_grant(observation, today):
+                    raise ValueError("stale grant")
                 last = stamp
             except ValueError:
                 status = "invalid_data"
-        data = {"quota": quota}
+        # A later transport error must not resurrect an ineligible observation.
+        if status in {"not_free", "account_mismatch"} or (kind == ULTRA and status == "invalid_data"):
+            observation = last = None
+        data = {field: observation}
     else:
-        today = now.astimezone(LOCAL).date()
         history = [_balance(item, today) for item in prior.get("history", [])]
         if prior and (prior.get("schema") != 1 or prior.get("balance") != (history[-1] if history else None)):
             raise ValueError("invalid prior balance")
@@ -232,9 +263,12 @@ def dispatch(home: Path, msg, now=None):
         elif previous.get("client") != client:
             return {"ok": False, "error": "wrong_profile"}
         if msg.get("op") == "settings" and msg.keys() == {"op", "client"}:
-            return {"ok": True, "sources": [{"id": k, **({"expected": v} if k in ("openai-api-credit", GEMINI) else {})}
-                                             for k,v in enabled.items()]}
-        field = "quota" if msg.get("id") == GEMINI else "balance"
+            sources = [
+                {"id": k, "expected": v} if k == "openai-api-credit" or k in GOOGLE_FIELDS else {"id": k}
+                for k, v in enabled.items()
+            ]
+            return {"ok": True, "sources": sources}
+        field = GOOGLE_FIELDS.get(msg.get("id"), "balance")
         if (msg.get("op") != "record" or msg.get("id") not in enabled
                 or msg.keys() - {"op", "client", "id", "status", "identity", field}):
             raise ValueError("bad message")
