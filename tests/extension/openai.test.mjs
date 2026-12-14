@@ -136,3 +136,16 @@ test("reject impossible dates, future and expired grants, inconsistent amounts o
     assert.deepEqual(await inject("read", {tables: [table(billing, [row])]}), invalid);
   }
 });
+
+test("US dollar localization and the State column use only the available row", async () => {
+  const columns = ["Received", "State", "Balance", "Expires"];
+  const available = ["May 22, 2025", "Available", "US$153.27\u00a0 / \u00a0US$200.00", "Jun 22, 2025"];
+  const history = ["Apr 22, 2025", "Inactive", "US$0.00 / US$127.00", "-"];
+  const options = {tables: [table(columns, [available, history])], text: "Credit Grants USD\nUS$173.73 / US$327.00"};
+  assert.deepEqual(await inject("read", options), {status: "ok", balance: expectedBalance});
+  for (const amount of ["CA$100 / CA$200", "US$10 / CA$200", "US$200.01 / US$200.00"]) {
+    const row = [...available];
+    row[2] = amount;
+    assert.deepEqual(await inject("read", {tables:[table(columns, [row])]}), invalid);
+  }
+});

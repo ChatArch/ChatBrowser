@@ -2,6 +2,7 @@
 
 ## 0.2.0 - 2026-12-14
 
+- Support the OpenAI Credit grants State column and localized US dollar amounts.
 - Add the optional Chrome MV3 subscription collector and native host for Glance.
 - Add `collector install`, `collector bind` and `collector status` for local deployments.
 - Check Azure student and OpenAI project credits daily, retain verified balances on failure and show actionable status.

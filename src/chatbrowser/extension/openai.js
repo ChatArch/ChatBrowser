@@ -17,7 +17,7 @@ export const openai = {
     if (!/^\/settings\/organization\/projects\/?$/.test(pathname)) return invalid;
     if (typeof expected !== "string" || !/^[a-f0-9]{64}$/.test(expected)) return invalid;
 
-    const main = document.querySelector('main, [role="main"]');
+    const main = document.querySelector('main, [role="main"]') || document.body;
     if (!main || main.getAttribute("aria-busy") === "true") return pending;
     const text = main.innerText.trim();
     if (!text || /^(?:Loading\b|正在加载|加载中)/im.test(text)) return pending;
@@ -61,7 +61,7 @@ export const openai = {
     if (/^\/(?:auth|login|signup)(?:\/|$)/.test(pathname)) return auth;
     if (!/^\/settings\/organization\/billing\/credit-grants\/?$/.test(pathname)) return invalid;
 
-    const main = document.querySelector('main, [role="main"]');
+    const main = document.querySelector('main, [role="main"]') || document.body;
     if (!main || main.getAttribute("aria-busy") === "true") return pending;
     const text = main.innerText.trim();
     if (!text || /^(?:Loading\b|正在加载|加载中)/im.test(text)) return pending;
@@ -91,7 +91,7 @@ export const openai = {
       if (!table.getClientRects().length) continue;
       const headers = [...table.querySelectorAll('th, [role="columnheader"]')].map(clean);
       const start = headers.findIndex(h => /^(?:Received|Granted|Issued|Start(?: date)?|Date granted|Date|收到日期|发放日期|授予日期|生效日期|日期)$/i.test(h));
-      const status = headers.findIndex(h => /^(?:Status|状态)$/i.test(h));
+      const status = headers.findIndex(h => /^(?:Status|State|状态)$/i.test(h));
       const amount = headers.findIndex(h => /^(?:(?:Credit )?Balance|Remaining(?: balance)?|余额|剩余(?:金额|额度)?)$/i.test(h));
       const end = headers.findIndex(h => /^(?:Expires(?: on)?|Expiration(?: date)?|Expiry(?: date)?|End date|到期(?:日|日期|时间)?|过期日期)$/i.test(h));
       if ([start, status, amount, end].includes(-1)) continue;
@@ -105,7 +105,7 @@ export const openai = {
     }
     if (available.length !== 1) return invalid;
     const grant = available[0];
-    const amounts = grant.amount.match(/^\$\s*((?:0|[1-9]\d{0,2})(?:\.\d{1,2})?)\s*\/\s*\$\s*(200(?:\.0{1,2})?)$/);
+    const amounts = grant.amount.match(/^(?:US)?\$\s*((?:0|[1-9]\d{0,2})(?:\.\d{1,2})?)\s*\/\s*(?:US)?\$\s*(200(?:\.0{1,2})?)$/);
     if (!amounts || Number(amounts[1]) > 200) return invalid;
     const issued = iso(grant.start);
     const expires_on = iso(grant.end);
