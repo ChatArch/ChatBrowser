@@ -5,6 +5,14 @@ export const gemini = {
   url: "https://aistudio.google.com/rate-limit?timeRange=last-1-day",
   permission: {origins: ["https://aistudio.google.com/*"]},
 
+  async canRead() {
+    try {
+      return await chrome.permissions.contains(this.permission);
+    } catch {
+      return false;
+    }
+  },
+
   read: async function (expected) {
     const pending = {status: "pending"};
     const invalid = {status: "invalid_data"};

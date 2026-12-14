@@ -75,7 +75,9 @@ async function render() {
   const active = providers.filter(source => enabled.includes(source.id));
   empty.hidden = active.length > 0 || Boolean(error);
   empty.textContent = "尚未配置采集来源。";
-  blocked = wrongProfile || (!error && active.some(source => results[source.id]?.status === "running"));
+  const needsAccess = active.includes(gemini) && !await gemini.canRead();
+  blocked = wrongProfile || (!error && active.some(source =>
+    !(source === gemini && needsAccess) && results[source.id]?.status === "running"));
   for (const [id, card] of cards) {
     if (!enabled.includes(id)) {
       card.remove();
@@ -87,7 +89,7 @@ async function render() {
     const result = results[source.id] ?? {};
     let status = error && result.status === "running" ? "host_error" : result.status;
     if (source === gemini && status === "invalid_data") status = "quota_invalid";
-    if (source.permission && !await chrome.permissions.contains(source.permission)) status = "permission";
+    if (source === gemini && needsAccess) status = "permission";
     const [label, state, hint] = labels.get(status) ??
       (result.status ? ["待检查", "warn"] : ["待采集", "idle"]);
     card.dataset.state = state;

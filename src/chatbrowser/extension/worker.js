@@ -53,7 +53,7 @@ async function probe(tabId, url, func, args) {
 export async function collect(source, expected) {
   let tabId;
   try {
-    if (source.permission && !await chrome.permissions.contains(source.permission)) return failure;
+    if (source.permission && !await source.canRead()) return failure;
     const first = source.verifyUrl || source.url;
     const tab = await chrome.tabs.create({url: first, active: false});
     tabId = tab.id;
@@ -87,7 +87,8 @@ async function badge(error, results, enabled) {
   const problem = error || enabled.some(id => results[id]?.status !== "ok");
   await chrome.action.setBadgeBackgroundColor({color: "#b54708"});
   await chrome.action.setBadgeText({text: problem ? "!" : ""});
-  await chrome.action.setTitle({title: problem ? "ChatBrowser · 订阅额度需要检查" : "ChatBrowser · 订阅额度已同步"});
+  const title = problem ? "订阅额度需要检查" : enabled.length ? "订阅额度已同步" : "订阅额度";
+  await chrome.action.setTitle({title: "ChatBrowser · " + title});
 }
 
 async function sync(only) {
@@ -99,18 +100,32 @@ async function sync(only) {
   const {sources} = await native(client, {op: "settings"});
   const enabled = sources.map(s => s.id);
   await storage.set({enabled, error: null});
+  // Keep optional cards visible in the popup. Only granted sources contribute
+  // to the badge or publish an observation to the native host.
+  const monitored = new Set();
   for (const {id, expected} of sources) {
     const source = providers.find(p => p.id === id);
-    if (!source || (only ? only !== id : !due(results[id], Date.now()))) continue;
-    results[id] = {...results[id], status: "running"};
+    if (!source || (source.permission && !await source.canRead())) continue;
+    monitored.add(id);
+    if (only ? only !== id : !due(results[id], Date.now())) continue;
+    const previous = results[id];
+    results[id] = {...previous, status: "running"};
     await storage.set({results});
     const result = await collect(source, expected);
+    if (source.permission && !await source.canRead()) {
+      // Permission was withdrawn while the tab was loading.
+      monitored.delete(id);
+      if (previous) results[id] = previous;
+      else delete results[id];
+      await storage.set({results});
+      continue;
+    }
     const {status, attempted_at, last_success_at} = await native(client, {op: "record", id, ...result});
     results[id] = {status, attempted_at, last_success_at};
     await storage.set({results});
-    if (status !== "ok") await badge(null, results, enabled);
+    if (status !== "ok") await badge(null, results, [...monitored]);
   }
-  await badge(null, results, enabled);
+  await badge(null, results, [...monitored]);
 }
 
 let running;

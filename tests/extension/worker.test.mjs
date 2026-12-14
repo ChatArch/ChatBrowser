@@ -164,3 +164,66 @@ test("a native failure clears running and a later launch retries", async t => {
   assert.equal(storage.results[azure.id].status,"ok");
   assert.equal(actions.at(-1),"");
 });
+
+test("ungranted Gemini skips startup and daily writes, refreshes on grant and preserves observations on revocation", async t => {
+  t.mock.method(globalThis, "setTimeout", fn => fn());
+  const sources = [{id:gemini.id,expected}, {id:azure.id}, {id:openai.id,expected}];
+  const records = [];
+  const stamp = new Date().toISOString();
+  t.mock.method(chrome.runtime, "sendNativeMessage", (_, request) => {
+    if (request.op === "settings") return {ok:true,sources};
+    records.push(request);
+    return {ok:true,status:request.status,attempted_at:stamp,last_success_at:stamp};
+  });
+  let allowed = false;
+  chrome.permissions = {contains:() => allowed};
+  const create = t.mock.method(chrome.tabs, "create");
+  storage.results = {};
+  results = [{...ok,...row},ok,row,ok];
+  events.startup();
+  await tick();
+  assert.deepEqual(storage.enabled,sources.map(s => s.id));
+  assert.equal(storage.results[gemini.id],undefined);
+  assert.deepEqual(records.map(r=>r.id),[azure.id,openai.id]);
+  assert.ok(!create.mock.calls.some(call=>call.arguments[0].url===gemini.url));
+  assert.equal(actions.at(-1),"");
+
+  const previous = {status:"browser_error",attempted_at:stamp,last_success_at:"2020-01-01T00:00:00Z"};
+  storage.results[gemini.id] = {...previous};
+  events.alarm({name:scheduled.name});
+  await tick();
+  assert.equal(actions.at(-1),"");
+  assert.deepEqual(storage.results[gemini.id],previous);
+  assert.equal(records.length,2);
+
+  allowed = true;
+  const observation = {...ok,quota:{tier:"free",window_days:1,models:[{name:"Gemini 4",rpm:[0,5],tpm:null,rpd:null}]}};
+  results = [observation];
+  events.message({op:"refresh",id:gemini.id},{id:"local"},r=>assert.ok(r.ok));
+  await tick();
+  assert.equal(records.at(-1).id,gemini.id);
+  assert.deepEqual(records.at(-1).quota,observation.quota);
+  assert.deepEqual(storage.results[gemini.id],{status:"ok",attempted_at:stamp,last_success_at:stamp});
+
+  allowed = false;
+  const old = {status:"ok",attempted_at:"2020-01-01T00:00:00Z",last_success_at:"2020-01-01T00:00:00Z"};
+  storage.results[gemini.id] = {...old};
+  storage.results[azure.id] = {...old};
+  results = Array(4).fill({status:"auth_required"});
+  events.alarm({name:scheduled.name});
+  await tick();
+  assert.deepEqual(records.map(r=>r.id),[azure.id,openai.id,gemini.id,azure.id]);
+  assert.deepEqual(storage.results[gemini.id],old);
+  assert.equal(actions.at(-1),"!");
+
+  allowed = true;
+  t.mock.method(chrome.scripting, "executeScript", () => {
+    allowed = false;
+    return [{result:observation}];
+  });
+  events.message({op:"refresh",id:gemini.id},{id:"local"},r=>assert.ok(r.ok));
+  await tick();
+  assert.equal(records.length,4);
+  assert.deepEqual(storage.results[gemini.id],old);
+  assert.equal(actions.at(-1),"!");
+});
