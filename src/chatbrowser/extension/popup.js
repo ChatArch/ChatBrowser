@@ -14,6 +14,14 @@ const labels = new Map([
   ["browser_error", ["采集失败", "warn", "请检查浏览器是否允许扩展访问官方页面。"]],
   ["host_error", ["同步失败", "warn", "请检查本机 ChatBrowser 连接。"]],
 ]);
+const phases = new Map([
+  ["verify_before", "读取前核对项目"], ["read", "读取官方页面"],
+  ["verify_after", "读取后核对项目"], ["record", "校验并保存结果"],
+]);
+function retryNote(state) {
+  const when = state?.retry_at;
+  return Number.isFinite(when) && when > Date.now() ? "预计补采 " + timestamp(when) + " 北京时间。" : "";
+}
 const main = document.querySelector("main");
 const notice = document.querySelector("#notice");
 const empty = document.querySelector("#empty");
@@ -64,10 +72,11 @@ async function render() {
   next.textContent = scheduled?.periodInMinutes === 1440
     ? "每日采集 · 下次 " + timestamp(scheduled.scheduledTime) + " 北京时间"
     : "每日计划未运行，请刷新任一来源恢复";
-  const {results = {}, enabled = [], error} = await chrome.storage.local.get(["results", "enabled", "error"]);
+  const {results = {}, enabled = [], error, hostFailure} =
+    await chrome.storage.local.get(["results", "enabled", "error", "hostFailure"]);
   const wrongProfile = error === "wrong_profile";
   announce(wrongProfile ? "当前 Chrome 个人资料未配对，请切换到已配对的个人资料。" :
-    error ? "无法连接本机 ChatBrowser，暂时无法同步。" : "");
+    error ? "无法连接本机 ChatBrowser，暂时无法同步。" + retryNote(hostFailure) : "");
   const active = providers.filter(source => enabled.includes(source.id));
   empty.hidden = active.length > 0 || Boolean(error);
   empty.textContent = "尚未配置采集来源。";
@@ -90,12 +99,15 @@ async function render() {
     if (needsAccess.has(source)) status = "permission";
     const [label, state, defaultHint] = labels.get(status) ??
       (result.status ? ["待检查", "warn"] : ["待采集", "idle"]);
-    const hint = status === "permission" ? source.permissionHint :
+    const text = status === "permission" ? source.permissionHint :
       status === "invalid_data" ? source.invalidHint ?? defaultHint : defaultHint;
+    const phase = state === "warn" && status !== "permission" ? phases.get(result.stage) : null;
+    const retry = state === "warn" && status !== "permission" ? retryNote(result) : "";
+    const hint = [text, phase ? "失败步骤为“" + phase + "”。" : "", retry].filter(Boolean).join(" ");
     card.dataset.state = state;
     card.querySelector(".badge").textContent = label;
     const detail = card.querySelector(".hint");
-    detail.hidden = !hint || Boolean(error);
+    detail.hidden = !hint || wrongProfile;
     detail.textContent = hint ?? "";
     card.querySelector(".attempt").textContent = timestamp(result.attempted_at);
     card.querySelector(".success").textContent = timestamp(result.last_success_at);

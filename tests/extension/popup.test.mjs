@@ -19,7 +19,7 @@ function element() {
 }
 
 test("AI Studio permission is requested only by its own popup button, with actionable denial and paid-tier hints", async () => {
-  let grant = false, benefit = false, update, status = "browser_error";
+  let grant = false, benefit = false, update, status = "browser_error", diagnostic = {};
   const allowed = permission => permission === ultra.permission ? benefit : grant;
   const last_success_at = "2026-01-01T11:00:00Z";
   const cards = [], requests = [], messages = [];
@@ -30,7 +30,7 @@ test("AI Studio permission is requested only by its own popup button, with actio
     alarms:{get:() => null},
     storage:{
       onChanged:{addListener:fn => {update = fn;}},
-      local:{get:() => ({enabled:[azure.id,gemini.id,ultra.id],results:{[gemini.id]:{status,last_success_at}}})},
+      local:{get:() => ({enabled:[azure.id,gemini.id,ultra.id],results:{[gemini.id]:{status,last_success_at,...diagnostic}}})},
     },
     permissions:{contains:allowed, request:permission => {requests.push(permission); return allowed(permission);}},
     runtime:{sendMessage:message => {messages.push(message); return {ok:true};}},
@@ -51,6 +51,12 @@ test("AI Studio permission is requested only by its own popup button, with actio
   grant = true;
   await free.querySelector("button").click();
   assert.deepEqual(messages[1],{op:"refresh",id:gemini.id});
+  status = "invalid_data";
+  diagnostic = {stage: "read", retry_at: Date.now()+300000};
+  update({results:{}}, "local");
+  await tick();
+  assert.match(free.querySelector(".hint").textContent, /读取官方页面.*预计补采/);
+  diagnostic = {};
   status = "not_free";
   update({results:{}}, "local");
   await tick();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import {setImmediate as tick} from "node:timers/promises";
-import {due, nextRun, timestamp} from "../../src/chatbrowser/extension/schedule.js";
+import {alarm, due, nextRun, retryAlarm, retryTime, timestamp, withRetry} from "../../src/chatbrowser/extension/schedule.js";
 import {azure} from "../../src/chatbrowser/extension/azure.js";
 import {openai} from "../../src/chatbrowser/extension/openai.js";
 import {gemini} from "../../src/chatbrowser/extension/gemini.js";
@@ -13,7 +13,7 @@ const events = {};
 const on = name => ({addListener: f => {events[name] = f;}});
 const expected = "a".repeat(64);
 const storage = {}, requests = [], actions = [];
-let current, active = false, results = [], scheduled;
+let current, active = false, results = [], scheduled, retry;
 globalThis.chrome = {
   runtime: {
     id: "local", onInstalled: on("install"), onStartup: on("startup"), onMessage: on("message"),
@@ -21,11 +21,21 @@ globalThis.chrome = {
       assert.equal(host, "org.chatarch.chatbrowser.credits");
       requests.push(req);
       if (req.op === "settings") return {ok:true,sources:[{id:azure.id},{id:openai.id,expected}]};
-      return {ok:true,status:req.status,attempted_at:new Date().toISOString(),last_success_at:null};
+      return {ok:true,status:req.status,attempted_at:new Date(Date.now()).toISOString(),last_success_at:null};
     }
   },
   action: {setBadgeText: v => actions.push(v.text), setBadgeBackgroundColor() {}, setTitle() {}},
-  alarms: {onAlarm:on("alarm"), create: (name, alarm) => {scheduled = {name, ...alarm};}},
+  alarms: {
+    onAlarm:on("alarm"),
+    create(name, options) {
+      if (name === alarm) scheduled = {name, ...options};
+      else {
+        assert.equal(name, retryAlarm);
+        retry = {name, ...options};
+      }
+    },
+    clear(name) { assert.equal(name, retryAlarm); retry = undefined; },
+  },
   storage: {local:{get: () => structuredClone(storage), set: v => Object.assign(storage, structuredClone(v))}},
   tabs: {
     create(options) {assert.equal(options.active, false); current = options.url; return {id:33};},
@@ -145,8 +155,11 @@ test("if a daily alarm overlaps a refresh, also collect the other due source", a
   assert.equal(actions.at(-1),"");
 });
 
-test("a native failure clears running and a later launch retries", async t => {
+test("a native failure clears running and a later launch respects backoff", async t => {
   t.mock.method(globalThis,"setTimeout",fn=>fn());
+  let now = Date.parse("2026-10-02T02:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  storage.results = {[openai.id]:{status:"ok",attempted_at:new Date(now).toISOString()}};
   const send = chrome.runtime.sendNativeMessage;
   const stub = t.mock.method(chrome.runtime,"sendNativeMessage",(h,r)=>{
     if (r.op==="record") throw new Error("sensitive debug detail");
@@ -157,14 +170,22 @@ test("a native failure clears running and a later launch retries", async t => {
   await tick();
   assert.equal(storage.error,"host_error");
   assert.equal(storage.results[azure.id].status,"host_error");
+  assert.equal(storage.results[azure.id].stage,"record");
+  assert.equal(retry.when, now + 5 * 60000);
   assert.ok(!JSON.stringify(storage).includes("debug"));
   assert.equal(actions.at(-1),"!");
   stub.mock.restore();
   results = [{...ok,...row}];
   events.startup();
   await tick();
+  assert.equal(storage.results[azure.id].status,"host_error");
+  assert.equal(results.length, 1);
+  now = retry.when;
+  events.startup();
+  await tick();
   assert.equal(storage.error,null);
   assert.equal(storage.results[azure.id].status,"ok");
+  assert.equal(retry, undefined);
   assert.equal(actions.at(-1),"");
 });
 
@@ -255,4 +276,212 @@ test("the two Google origins are checked independently and never store grant det
   }
   assert.deepEqual(tabs.mock.calls.map(c=>c.arguments[0].url),[gemini.url,"https://me.developers.google.com/benefits"]);
   assert.equal(records.length,2);
+});
+
+const minute = 60000;
+const morning = Date.parse("2026-10-02T01:00:00Z");
+const failed = (status, now) => ({status, attempted_at:new Date(now).toISOString(),last_success_at:null});
+const shell = () => Array(20).fill({status:"invalid_data"});
+
+test("only transient failures retry, coalescing missed alarms and stopping at the next 09:00", () => {
+  for (const status of ["ok","auth_required","permission_required","not_free","account_mismatch","wrong_profile"]) {
+    const state = withRetry(null, failed(status, morning), false, morning);
+    assert.equal(retryTime(state, morning), null);
+    assert.equal(due(state, morning + 180 * minute), false);
+  }
+  for (const status of ["timeout","network_error","browser_error","invalid_data","host_error"]) {
+    const first = withRetry(null, failed(status, morning), false, morning);
+    assert.equal(first.retry_at, morning + 5 * minute);
+    assert.equal(due(first, first.retry_at - 1), false);
+    assert.equal(due(first, first.retry_at), true);
+    const delayed = morning + 2 * 60 * minute;
+    const after = withRetry(first, failed(status, delayed), false, delayed);
+    assert.equal(retryTime(after, delayed), null);
+    assert.equal(due(after, nextRun(morning) - 1), false);
+    assert.equal(due(after, nextRun(morning)), true);
+    const late = morning - minute;
+    assert.equal(withRetry(null, failed(status,late), true, late).retry_at, undefined);
+  }
+});
+
+test("wait for slow DOM hydration but keep both identity checks and a finite deadline", async t => {
+  let now = morning;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", (fn, ms) => { now += ms; fn(); });
+  const phases = [];
+  const transient = shell().slice(0, 12);
+  results = [...transient, ok, ...transient, row, ...transient, ok];
+  assert.deepEqual(await collect(openai,expected,stage=>phases.push(stage)), {...row,identity:expected});
+  assert.deepEqual(phases, ["verify_before","read","verify_after"]);
+  results = [...Array(55).fill({status:"pending"}), {...row,...ok}];
+  assert.deepEqual(await collect(azure), {...row,...ok});
+  const start = now;
+  results = [];
+  assert.deepEqual(await collect(azure), {status:"timeout"});
+  assert.equal(now - start, 90000);
+  assert.equal(current, null);
+});
+
+test("retry only the failed source at +5 and +30 minutes; manual retries cannot renew the budget", async t => {
+  let now = morning;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", fn=>fn());
+  storage.results = {};
+  const begin = requests.length;
+  results = [{...ok,...row}, ok, ...shell()];
+  events.alarm({name:alarm});
+  await tick();
+  assert.equal(storage.results[azure.id].status, "ok");
+  assert.equal(storage.results[openai.id].stage, "read");
+  assert.deepEqual(retry, {name:retryAlarm, when:morning+5*minute});
+  const first = retry.when;
+  retry = undefined; // Chrome discarded the one-shot alarm on restart.
+  now += minute;
+  events.startup();
+  await tick();
+  assert.equal(retry.when, first);
+  now = first;
+  results = [...shell()];
+  events.alarm({name:retryAlarm});
+  await tick();
+  assert.equal(storage.results[openai.id].stage, "verify_before");
+  assert.deepEqual(retry, {name:retryAlarm, when:morning+30*minute});
+  now = retry.when;
+  results = [ok, row, ...shell()];
+  events.alarm({name:retryAlarm});
+  await tick();
+  assert.equal(storage.results[openai.id].stage, "verify_after");
+  assert.equal(storage.results[openai.id].retries, 2);
+  assert.equal(retry, undefined);
+  now += minute;
+  results = [...shell()];
+  events.message({op:"refresh",id:openai.id},{id:"local"},r=>assert.ok(r.ok));
+  await tick();
+  assert.equal(retry, undefined);
+  events.alarm({name:retryAlarm});
+  await tick();
+  const records = requests.slice(begin).filter(r => r.op === "record");
+  assert.deepEqual(records.map(r => r.id), [azure.id,openai.id,openai.id,openai.id,openai.id]);
+  for (const msg of records.slice(1)) {
+    assert.equal(msg.status,"invalid_data");
+    assert.deepEqual(Object.keys(msg).sort(), ["client","id","op","status"]);
+  }
+  assert.ok(!JSON.stringify(storage).includes("remaining_usd"));
+  now = nextRun(now);
+  results = [{...ok,...row},...shell()];
+  events.alarm({name:alarm});
+  await tick();
+  assert.equal(retry.when, now+5*minute);
+  results = [ok,row,ok];
+  events.message({op:"refresh",id:openai.id},{id:"local"},r=>assert.ok(r.ok));
+  await tick();
+  assert.equal(storage.results[openai.id].status, "ok");
+  assert.equal(storage.results[openai.id].stage, undefined);
+  assert.equal(retry, undefined);
+});
+
+test("settings outages retry a requested source only and never loop on wrong profile", async t => {
+  let now = morning;
+  t.mock.method(Date,"now",()=>now);
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  storage.results = {[azure.id]:failed("ok",now), [openai.id]:failed("ok",now)};
+  const offline = t.mock.method(chrome.runtime,"sendNativeMessage",()=>{throw new Error("private detail");});
+  events.message({op:"refresh",id:azure.id},{id:"local"},r=>assert.ok(r.ok));
+  await tick();
+  assert.equal(retry.when, now+5*minute);
+  events.startup();
+  await tick();
+  assert.equal(offline.mock.calls.length, 1);
+  assert.ok(!JSON.stringify(storage).includes("private detail"));
+  now = retry.when;
+  events.alarm({name:retryAlarm});
+  await tick();
+  assert.equal(retry.when, morning+30*minute);
+  offline.mock.restore();
+  const begin = requests.length;
+  now = retry.when;
+  results = [{...ok,...row}];
+  events.alarm({name:retryAlarm});
+  await tick();
+  assert.deepEqual(requests.slice(begin).filter(r => r.op === "record").map(r => r.id), [azure.id]);
+  assert.equal(storage.error, null);
+  assert.equal(retry, undefined);
+  t.mock.method(chrome.runtime,"sendNativeMessage",()=>({ok:false,error:"wrong_profile"}));
+  events.startup();
+  await tick();
+  assert.equal(storage.error,"wrong_profile");
+  assert.equal(retry, undefined);
+});
+
+test("revoking permission cancels a scheduled source retry without overwriting its observation", async t => {
+  let now = morning;
+  t.mock.method(Date,"now",()=>now);
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  let allowed = true;
+  chrome.permissions = {contains:()=>allowed};
+  storage.results = {};
+  const records = [];
+  t.mock.method(chrome.runtime,"sendNativeMessage",(_,msg)=>{
+    if (msg.op === "settings") return {ok:true,sources:[{id:gemini.id,expected}]};
+    records.push(msg.id);
+    return {ok:true, ...failed(msg.status,now)};
+  });
+  results = shell();
+  events.startup();
+  await tick();
+  const saved = storage.results[gemini.id];
+  assert.equal(retry.when, now+5*minute);
+  allowed = false;
+  now = retry.when;
+  events.alarm({name:retryAlarm});
+  await tick();
+  assert.equal(retry, undefined);
+  assert.deepEqual(records,[gemini.id]);
+  assert.deepEqual(storage.results[gemini.id],saved);
+});
+
+test("a +30 minute retry that would cross the daily boundary is not moved earlier", () => {
+  const first = morning - 16 * minute;
+  const state = withRetry(null, failed("timeout", first), false, first);
+  const next = withRetry(state, failed("timeout", state.retry_at), false, state.retry_at);
+  assert.equal(next.retries, 1);
+  assert.equal(next.retry_at, undefined);
+  assert.equal(retryTime(next, state.retry_at), null);
+  assert.equal(due(next, morning-1), false);
+  assert.equal(due(next, morning), true);
+});
+
+test("an interrupted worker cannot replay a spent retry or leave the popup blocked", async t => {
+  const now = morning + 31 * minute;
+  t.mock.method(Date,"now",()=>now);
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  storage.results = {
+    [azure.id]: {...failed("running", now), retries:2},
+    [openai.id]:failed("ok",morning)
+  };
+  const from = requests.length;
+  events.startup();
+  await tick();
+  assert.equal(storage.results[azure.id].status, "browser_error");
+  assert.equal(retry, undefined);
+  assert.equal(requests.slice(from).filter(r=>r.op === "record").length, 0);
+});
+
+test("native validation failures carry a safe phase and independent sources still complete", async t => {
+  let now = morning;
+  t.mock.method(Date,"now",()=>now);
+  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  storage.results = {};
+  const send = chrome.runtime.sendNativeMessage;
+  t.mock.method(chrome.runtime,"sendNativeMessage",(_,msg)=>{
+    if (msg.id === azure.id) return {ok:true,...failed("invalid_data",now)};
+    return send(_,msg);
+  });
+  results = [{...ok,...row},ok,row,ok];
+  events.startup();
+  await tick();
+  assert.equal(storage.results[azure.id].status, "invalid_data");
+  assert.equal(storage.results[azure.id].stage, "record");
+  assert.equal(storage.results[openai.id].status, "ok");
+  assert.equal(retry.when, now + 5 * minute);
 });
