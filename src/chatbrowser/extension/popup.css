@@ -1,0 +1,59 @@
+:root {
+  color-scheme: light dark;
+  --page: #f4f6fa;
+  --card: #fff;
+  --text: #182232;
+  --subtle: #536476;
+  --line: #dbe3ec;
+  --accent: #1857b4;
+  --ok: #06714b;
+  --warn: #9b4609;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #15181d;
+    --card: #20242c;
+    --text: #f3f5fa;
+    --subtle: #adb9cc;
+    --line: #353e4b;
+    --accent: #91baff;
+    --ok: #80dfbb;
+    --warn: #ffbe83;
+  }
+}
+body {
+  width: 340px;
+  margin: 0;
+  padding: 14px;
+  background: var(--page);
+  color: var(--text);
+  font: 13px/1.45 system-ui, sans-serif;
+}
+svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+h1, h2, p, dl, dd { margin: 0; }
+h1 { font-size: 17px; }
+header, footer, .line, a, button { display: flex; align-items: center; gap: 6px; }
+header { margin-bottom: 12px; }
+header span { margin-left: auto; color: var(--subtle); font-size: 12px; }
+.mark { width: 25px; height: 25px; color: var(--accent); stroke-width: 2.5; }
+.mark circle { opacity: .3; }
+main { display: grid; gap: 10px; }
+article { border: 1px solid var(--line); border-radius: 13px; background: var(--card); padding: 12px 14px; }
+.line { justify-content: space-between; }
+h2 { font-size: 14px; }
+.badge { color: var(--subtle); background: color-mix(in srgb, currentColor 10%, transparent); border-radius: 12px; padding: 3px 9px; font-size: 12px; font-weight: 600; }
+[data-state="ok"] .badge { color: var(--ok); }
+[data-state="busy"] .badge { color: var(--accent); }
+[data-state="warn"] .badge, .hint, #notice { color: var(--warn); }
+.hint { margin-top: 6px; }
+#notice { margin-bottom: 10px; }
+dl { display: grid; grid-template-columns: 1fr auto; font-size: 12px; row-gap: 4px; margin: 10px 0; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+dt, footer, #empty { color: var(--subtle); }
+dd { text-align: right; font-variant-numeric: tabular-nums; }
+a, button { color: var(--accent); gap: 4px; }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; }
+button { border-radius: 8px; border: 1px solid var(--line); padding: 5px 11px; cursor: pointer; font: inherit; background: transparent; }
+button:hover:not(:disabled) { background: var(--page); }
+button:disabled { cursor: default; color: var(--subtle); opacity: .75; }
+footer { margin-top: 12px; justify-content: center; font-size: 12px; }

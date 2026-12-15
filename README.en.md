@@ -17,7 +17,7 @@
 
 # ChatBrowser
 
-ChatBrowser is the ChatArch browser runtime foundation package. It does not own platform-account semantics and does not install system dependencies. It owns browser backend discovery, profile metadata, local loopback CDP endpoint registration, and session endpoint lookup for higher-level tools such as ChatPost and Wechatsync.
+ChatBrowser provides browser backend discovery, profile metadata, local loopback CDP registration, session endpoint lookup and an optional Chrome subscription collector.
 
 Documentation entry: <https://arch.gh.wzhecnu.cn/ChatBrowser/en/>
 
@@ -25,12 +25,12 @@ Documentation entry: <https://arch.gh.wzhecnu.cn/ChatBrowser/en/>
 
 ```text
 ChatUp       = setup / install / configure
-ChatBrowser  = browser backend / profile metadata / session endpoint / CDP registry
+ChatBrowser  = browser backend / profile metadata / session endpoint / CDP registry / subscription collector
 Wechatsync   = platform adapter / auth check / draft write
 ChatPost     = post/task orchestration / multi-platform publishing workflow
 ```
 
-ChatBrowser does not read, print, or migrate platform account data; browser state inside profile directories remains owned by the browser. `--label` accepts only non-sensitive metadata keys; sensitive keys such as `token`, `password`, `cookie`, `account`, `api_key`, `auth`, `login`, and `session` are rejected.
+Browser state inside profile directories remains owned by the browser. `--label` accepts only non-sensitive metadata keys; sensitive keys such as `token`, `password`, `cookie`, `account`, `api_key`, `auth`, `login`, and `session` are rejected.
 
 ## Quick Start
 
@@ -85,12 +85,16 @@ chatbrowser
 │   ├── show <name>
 │   ├── path <name>
 │   └── status <name>
+├── session
+│   ├── list
+│   ├── show <session-id>
+│   └── endpoint <session-id>
+├── collector
+│   ├── install [--apply]
+│   ├── bind azure-student-credit|openai-api-credit|gemini-api-free|gemini-ultra-credit --apply
+│   └── status [--output text|json]
 ├── connect
-├── disconnect <session-id>
-└── session
-    ├── list
-    ├── show <session-id>
-    └── endpoint <session-id>
+└── disconnect <session-id>
 ```
 
 ## Development Checks
@@ -98,8 +102,41 @@ chatbrowser
 ```bash
 pip install -e ".[dev,docs]"
 python -m pytest -q
+node --test tests/extension/*.mjs
 python -m build
 mkdocs build --strict
 ```
 
 Keep the CLI thin when adding commands: implement importable Python APIs first, then call them from Click commands.
+
+## Chrome subscription collector
+
+Install the package in a persistent environment on macOS or Linux. In that environment run the following commands. The first command previews the paths. Each bind reads one identifier from a pipe (Azure subscription UUID, OpenAI project ID, Google Cloud project ID or the account digest described below). Feed only the identifier, never a key or a login secret. Bind only the sources you need.
+
+```text
+chatbrowser collector install
+chatbrowser collector install --apply
+chatbrowser collector bind azure-student-credit --apply
+chatbrowser collector bind openai-api-credit --apply
+chatbrowser collector bind gemini-api-free --apply
+chatbrowser collector bind gemini-ultra-credit --apply
+chatbrowser collector status --output json
+```
+
+Load the printed extension directory as an unpacked extension in the intended Chrome profile. The first profile pairs with the local host. Use the popup for individual checks or to reopen the provider for sign-in. Reload the extension after upgrading its files.
+
+When the paired Chrome profile is running without normal windows, the collector creates a temporary minimized window. It only removes an untouched placeholder. A revised parser can recheck a previously unrecognized page once.
+
+On a temporary failure the collector retries just the affected source after 5 and 30 minutes, at most twice per daily window. Missed retries are combined after a restart. The popup shows the failed step and the next retry time when available. Login failures, mismatches and missing site permissions require manual attention.
+
+The collector checks the Microsoft Sponsorships balance and OpenAI Platform Credit grants at installation and daily at 09:00 Shanghai time. Chrome catches up at startup. It verifies a single student subscription or a matching API project before and after reading a single available $200 grant. Ambiguous results fail closed. The extension cannot infer an available amount from a subscription price. The local host retains up to 90 observation dates and the last valid balance on failure. If Chrome stops running, Glance marks old observations overdue after 36 hours.
+
+For Gemini, bind the project ID shown in the [Google AI Studio rate limits](https://aistudio.google.com/rate-limit?timeRange=last-1-day) URL. Keep that free-tier project selected. Click **授权并刷新** in the popup to grant access to `aistudio.google.com`. The collector checks the selected project's SHA-256 digest and the one-day free-tier view. It only expands the model list. It never needs an API key, sends a generation request or changes projects or billing. Until you grant access or if you revoke it, scheduled checks skip AI Studio and keep the last observation. Other sources still update the toolbar badge. Granting access in the popup starts a refresh immediately.
+
+The private snapshot at `glance/private/gemini-api-free/free.browser.json` records per-model peaks and limits for RPM, TPM and RPD over the past day. A dash means the metric was unavailable. An unlimited denominator remains distinct. Tools and models with no free limits are excluded. These peaks cannot establish a current remaining balance. Temporary failures preserve the last valid observation. The host clears it on `account_mismatch` or `not_free`.
+
+For Google AI Ultra, pipe only the 64 lowercase hexadecimal characters of the SHA-256 digest of the trimmed, lowercased sign-in email to `collector bind gemini-ultra-credit --apply`. Plain email addresses are rejected. In the popup, grant separate access to `me.developers.google.com`. This permission is independent of AI Studio. Skipping or revoking it pauses only this source.
+
+The reader checks the account button and current $40 card on the [Google Developer Program benefits page](https://me.developers.google.com/benefits). It currently recognizes the Chinese layout. It never clicks, selects a billing account or applies credits. The private file `glance/private/gemini-ultra-credit/ultra.browser.json` includes the grant month, face value, expiry, application status and whether billing is available. It contains no spendable balance, email address or billing account ID. A mismatched account, expired or past-month card, or unverified form clears the old grant. Temporary connection failures preserve a current observation with a failure status.
+
+The default runtime root is `~/.chatarch` (override with `CHATARCH_HOME`). The host, binding digests and extension live in `chatbrowser/collector`. The only Chrome registration is a Native Messaging manifest for this extension ID. Glance reads private snapshots at `glance/private/azure-student-credit/students.browser.json` and `glance/private/openai-api-credit/pro.browser.json`. Browser credentials and page contents stay in Chrome.

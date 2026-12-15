@@ -261,6 +261,80 @@ def session_endpoint_command(session_id: str, output: str) -> None:
     _emit(payload, output=output, text=str(session["cdp_url"]))
 
 
+@main.group(name="collector")
+def collector_group() -> None:
+    """Manage the local Chrome subscription collector."""
+
+
+def _collector_installer():
+    import sys
+
+    if sys.platform != "darwin" and not sys.platform.startswith("linux"):
+        raise click.ClickException("The Chrome collector requires macOS or Linux.")
+    from chatbrowser import installer
+
+    return installer
+
+
+@collector_group.command(name="install")
+@click.option("--apply", is_flag=True, help="Write the Chrome collector files.")
+def collector_install(apply: bool) -> None:
+    """Preview or install the Chrome collector and native host."""
+    installer = _collector_installer()
+    try:
+        _emit(installer.install(apply))
+    except (OSError, ValueError, RecursionError):
+        raise click.ClickException("Installation blocked. Check permissions, symlinks and unmanaged files.") from None
+
+
+class _PrivateBind(click.Command):
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        # Click's default usage errors include unexpected arguments verbatim.
+        try:
+            return super().parse_args(ctx, args)
+        except click.UsageError:
+            raise click.UsageError("Specify the source and --apply. Pipe the identifier only on stdin.", ctx) from None
+
+
+@collector_group.command(name="bind", cls=_PrivateBind)
+@click.argument("source", type=click.Choice([
+    "azure-student-credit", "openai-api-credit", "gemini-api-free", "gemini-ultra-credit",
+]))
+@click.option("--apply", is_flag=True, required=True, help="Store the digest of the identifier read from stdin.")
+def collector_bind(source: str, apply: bool) -> None:
+    """Bind via stdin. For gemini-ultra-credit pipe only the SHA-256 hex digest of the trimmed lowercase email."""
+    installer = _collector_installer()
+    from chatbrowser import collector
+
+    stream = click.get_binary_stream("stdin")
+    if stream.isatty():
+        raise click.ClickException("Pipe one identifier to stdin.")
+    try:
+        value = stream.read(128)
+        if len(value) >= 128:
+            raise ValueError
+        collector.bind(installer.home(), source, value.decode("ascii").removesuffix("\n").removesuffix("\r"))
+    except (OSError, ValueError, RecursionError):
+        raise click.ClickException("Cannot bind source. Check identifier, existing binding and permissions.") from None
+    click.echo(f"Bound {source}.")
+
+
+@collector_group.command(name="status")
+@click.option("--output", default="text", show_default=True, type=OUTPUT_CHOICES)
+def collector_status(output: str) -> None:
+    """Show pairing, configured sources and collection times without identifiers."""
+    installer = _collector_installer()
+    try:
+        payload = installer.status()
+    except (OSError, ValueError, RecursionError):
+        raise click.ClickException("Cannot read collector status. Check local state and permissions.") from None
+    lines = ["paired: " + ("yes" if payload["paired"] else "no")]
+    for row in payload["sources"]:
+        lines.append(f"{row['source']}  bound={row['bound']}  status={row['status']}  "
+                     f"attempted_at={row['attempted_at'] or '-'}  last_success_at={row['last_success_at'] or '-'}")
+    _emit(payload, output=output, text="\n".join(lines))
+
+
 @main.command(name="connect")
 @click.option("--cdp-url", "cdp_url", required=True, help="Existing localhost http CDP endpoint, for example http://127.0.0.1:9229.")
 @click.option("--as-session-name", "session_id", required=True, help="Local session name to register.")

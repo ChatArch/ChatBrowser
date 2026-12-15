@@ -1,6 +1,6 @@
 # ChatBrowser 文档
 
-ChatBrowser 是 ChatArch 的浏览器运行态基础包：它提供 browser backend 探测、profile metadata registry、本机 loopback CDP endpoint 登记和 session endpoint 读取。它不安装系统依赖，不判断平台账号，也不发布草稿。
+ChatBrowser 提供浏览器 backend 探测、profile 元数据、本机 loopback CDP 登记、session endpoint 读取和可选的 Chrome 订阅额度采集。
 
 站点入口：<https://arch.gh.wzhecnu.cn/ChatBrowser/>
 
@@ -16,7 +16,7 @@ ChatBrowser 是 ChatArch 的浏览器运行态基础包：它提供 browser back
 
 ```text
 ChatUp       = setup / install / configure
-ChatBrowser  = browser backend / profile metadata / session endpoint / CDP registry
+ChatBrowser  = browser backend / profile metadata / session endpoint / CDP registry / subscription collector
 Wechatsync   = platform adapter / auth check / draft write
 ChatPost     = post/task orchestration / multi-platform publishing workflow
 ```

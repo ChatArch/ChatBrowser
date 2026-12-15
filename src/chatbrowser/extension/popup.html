@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <title>ChatBrowser · 订阅额度</title>
+    <link rel="stylesheet" href="popup.css">
+    <script type="module" src="popup.js"></script>
+  </head>
+  <body>
+    <header>
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8"/>
+        <path d="M12 4a8 8 0 0 1 8 8m-8 0 3-3"/>
+      </svg>
+      <h1>订阅额度</h1>
+      <span>ChatBrowser</span>
+    </header>
+    <p id="notice" role="alert" hidden></p>
+    <main aria-live="polite">
+      <p id="empty">正在读取采集配置…</p>
+    </main>
+    <footer>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/>
+        <path d="M12 6v6l4 2"/>
+      </svg>
+      <span id="next">正在检查自动采集计划…</span>
+    </footer>
+    <template id="source">
+      <article>
+        <div class="line"><h2></h2><span class="badge"></span></div>
+        <p class="hint" hidden></p>
+        <dl>
+          <dt>最近尝试</dt><dd class="attempt"></dd>
+          <dt>上次成功</dt><dd class="success"></dd>
+        </dl>
+        <div class="line">
+          <a target="_blank" rel="noopener noreferrer"><span>官方余额</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+          </a>
+          <button type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 4v6h-6M4 20v-6h6M4 9a8.3 8.3 0 0 1 16 1M20 15a8.3 8.3 0 0 1-16-1"/>
+            </svg>
+            <span>刷新</span>
+          </button>
+        </div>
+      </article>
+    </template>
+  </body>
+</html>

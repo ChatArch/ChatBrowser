@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.1 - 2026-12-16
+
+- Handle sortable model tables and recover from windowless Chrome sessions or interrupted workers.
+- Allow slow provider pages to finish loading before concluding that data cannot be validated.
+- Schedule up to two retries for transient collection failures and show the failing step and retry time in the extension.
+- Keep every verified balance tied to its provider and preserve the last successful timestamp on errors.
+
+- Add an optional Google Developer Program benefits reader for monthly Google AI Ultra credits. It checks account digests and reads explicit application status without acting on the benefit.
+- Extension 0.2.7 requests separate access to the benefits site and AI Studio from their respective popup buttons.
+- Store only the current grant status and entitlement, excluding account names, IDs and balances. Clear ambiguous or obsolete grants.
+- Add an opt-in Google AI Studio collector for project-level Gemini API free-tier peaks and limits.
+- Keep the two existing required Chrome origins and pairing unchanged.
+- Validate bounded model snapshots separately from monetary credits and clear observations for ineligible or mismatched projects.
+- Reject long numeric identifiers and project ID fields in model names before sending or storing them.
+- Skip AI Studio when permission is missing or revoked, preserving the last observation and other sources’ badge status.
+
+## 0.2.0 - 2026-12-14 (local preview)
+
+- Support the OpenAI Credit grants State column and localized US dollar amounts.
+- Add the optional Chrome MV3 subscription collector and native host for Glance.
+- Add `collector install`, `collector bind` and `collector status` for local deployments.
+- Check Azure student and OpenAI project credits daily, retain verified balances on failure and show actionable status.
+
 ## 0.1.5 - 2026-08-21
 
 ### Added

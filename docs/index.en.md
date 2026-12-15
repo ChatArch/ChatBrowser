@@ -1,6 +1,6 @@
 # ChatBrowser Docs
 
-ChatBrowser is the ChatArch browser runtime foundation package. It provides browser backend discovery, profile metadata registry, local loopback CDP endpoint registration, and session endpoint lookup. It does not install system dependencies, determine platform accounts, or create publishing drafts.
+ChatBrowser provides browser backend discovery, profile metadata, local loopback CDP registration, session endpoint lookup and an optional Chrome subscription collector.
 
 Site entry: <https://arch.gh.wzhecnu.cn/ChatBrowser/en/>
 
@@ -16,7 +16,7 @@ Site entry: <https://arch.gh.wzhecnu.cn/ChatBrowser/en/>
 
 ```text
 ChatUp       = setup / install / configure
-ChatBrowser  = browser backend / profile metadata / session endpoint / CDP registry
+ChatBrowser  = browser backend / profile metadata / session endpoint / CDP registry / subscription collector
 Wechatsync   = platform adapter / auth check / draft write
 ChatPost     = post/task orchestration / multi-platform publishing workflow
 ```

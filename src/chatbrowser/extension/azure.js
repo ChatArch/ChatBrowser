@@ -1,0 +1,69 @@
+// Chrome serializes read() into an isolated world. Keep its helpers inside it.
+export const azure = {
+  id: "azure-student-credit",
+  title: "Azure for Students",
+  url: "https://www.microsoftazuresponsorships.com/Balance",
+  read: async function () {
+    const pending = {status: "pending"};
+    const invalid = {status: "invalid_data"};
+    const mismatch = {status: "account_mismatch"};
+    const auth = {status: "auth_required"};
+
+    const {origin, pathname} = location;
+    if (["https://login.microsoftonline.com", "https://login.live.com", "https://login.microsoft.com"].includes(origin)) {
+      return auth;
+    }
+    if (origin !== "https://www.microsoftazuresponsorships.com") return invalid;
+    if (/^\/account\/login\/?$/i.test(pathname)) return auth;
+    if (!/^\/balance\/?$/i.test(pathname)) return invalid;
+
+    const main = document.querySelector('main, [role="main"]');
+    if (!main || main.getAttribute("aria-busy") === "true") return pending;
+    const text = main.innerText.replace(/\s+/g, " ").trim();
+    if (!text || /\b(loading|please wait)\b/i.test(text)) return pending;
+    if (/\b(sign in|session expired|log in)\b/i.test(text)) return auth;
+    if (!/\bTOTAL CREDIT\b/i.test(text)) return pending;
+    if (!/\bSUBSCRIPTIONS\b/i.test(text)) return pending;
+
+    // The portal's balance is grant-wide. Never assign a multi-subscription
+    // balance to one subscription or infer a balance from the Usage report.
+    if (!/\bSUBSCRIPTIONS 1 ACTIVE\b/i.test(text)) return mismatch;
+    const usage = text.split(/\bSubscription Usage\b/i);
+    if (usage.length === 1 || !usage[1].trim()) return pending;
+    if (usage.length !== 2) return mismatch;
+    const ids = usage[1].match(/\b[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\b/gi);
+    if (!ids || ids.length !== 1) return mismatch;
+    if (!/\bAzure for Students Student Credit Offer\s*[-–]\s*MS-AZR-0170P\s*[-–]\s*Active\b/i.test(usage[1])) {
+      return mismatch;
+    }
+
+    // The chart's accessibility text repeats the numbers with colons.
+    // Read only the three labeled USD amounts, and require exact cents.
+    const rows = [...usage[0].matchAll(/\b(TOTAL CREDIT|USED|REMAINING) ((?:0|[1-9]\d{0,8})(?:\.\d{1,2})?) USD\b/gi)];
+    if (rows.map(row => row[1].toUpperCase()).join(",") !== "TOTAL CREDIT,USED,REMAINING") return invalid;
+    const [total, used, remaining] = rows.map(row => Math.round(Number(row[2]) * 100));
+    if (total <= 0 || total !== used + remaining) return invalid;
+
+    function iso(year, month, day) {
+      const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+      if (date.getUTCFullYear() !== Number(year) || date.getUTCMonth() + 1 !== Number(month)
+          || date.getUTCDate() !== Number(day)) return null;
+      return date.toISOString().slice(0, 10);
+    }
+    const dates = usage[0].match(/\b(\d{1,2}) ([a-z]{3}) (\d{4})\s*\*?\s*Based on usage through (\d{1,2})\/(\d{1,2})\/(\d{4})\b/i);
+    if (!dates) return invalid;
+    const month = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(dates[2].toLowerCase()) + 1;
+    const expires_on = iso(dates[3], month, dates[1]);
+    const observed_on = iso(dates[6], dates[4], dates[5]);
+    if (!expires_on || !observed_on || observed_on > expires_on) return invalid;
+
+    const input = new TextEncoder().encode(ids[0].toLowerCase());
+    const digest = await crypto.subtle.digest("SHA-256", input);
+    const identity = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+    return {
+      status: "ok",
+      identity,
+      balance: {total_usd: rows[0][2], remaining_usd: rows[2][2], observed_on, expires_on},
+    };
+  },
+};

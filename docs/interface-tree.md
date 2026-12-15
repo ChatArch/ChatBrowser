@@ -13,6 +13,9 @@ from chatbrowser import __version__
 ```text
 chatbrowser
 ├── __init__.py      # 暴露包版本与 package identity
+├── collector.py     # 来源校验、本机消息和私有订阅快照
+├── installer.py     # 扩展文件与本机消息注册
+├── extension/       # Chrome 采集、调度与状态弹窗
 ├── cli.py           # Click 薄封装，负责参数解析与输出格式
 ├── config.py        # ChatEnv 配置 schema
 ├── paths.py         # ChatArch home / registry path / profile root path

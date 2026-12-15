@@ -34,6 +34,7 @@ Use this page to check which first-class capabilities `ChatBrowser` currently ow
 | Profile registration | Implemented / verified | `chatbrowser profile create/show/list/path/status` | Stores only non-sensitive metadata and does not inspect profile internals. |
 | External CDP registration | Implemented / verified | `chatbrowser connect` | Registers an existing local loopback CDP endpoint with `owned=false`. |
 | Session endpoint lookup | Implemented / verified | `chatbrowser session endpoint` | Integration point for ChatPost and Wechatsync. |
+| Chrome credits | Implemented | `chatbrowser collector` | Explicit source bindings, native messaging and private Glance snapshots. |
 | ChatEnv provider | Implemented / verified | `chatenv` entry point | Provides default backend and registry home schema. |
 
 ## Out of Scope

@@ -20,6 +20,8 @@ def test_tree_option_prints_shared_runtime_cli_tree_with_signatures():
     assert "├── --tree-brief  # Print the registered CLI tree without parameter signatures and exit." in result.output
     assert "├── backend  # Discover browser backend executables" in result.output
     assert "│   ├── list [--output OUTPUT]  # List known browser backends without installing them" in result.output
+    assert "├── collector  # Manage the local Chrome subscription collector." in result.output
+    assert "│   ├── bind <SOURCE> [--apply]" in result.output
     assert "├── profile  # Manage isolated browser profiles" in result.output
     assert "└── session  # Read registered browser sessions" in result.output
     assert "├── connect [--cdp-url CDP-URL] [--as-session-name SESSION-ID]" in result.output
@@ -35,6 +37,7 @@ def test_tree_brief_keeps_commands_and_descriptions_without_signatures():
     assert "│   ├── list  # List known browser backends without installing them." in result.output
     assert "├── connect  # Register an existing CDP endpoint without taking ownership." in result.output
     assert "└── session  # Read registered browser sessions." in result.output
+    assert "│   ├── bind  # Bind via stdin." in result.output
     assert "[--output" not in result.output
     assert "<NAME>" not in result.output
     assert "CDP-URL" not in result.output
