@@ -2,12 +2,13 @@
 
 ## 0.2.1 - 2026-12-16
 
+- Handle sortable model tables and recover from windowless Chrome sessions or interrupted workers.
 - Allow slow provider pages to finish loading before concluding that data cannot be validated.
 - Schedule up to two retries for transient collection failures and show the failing step and retry time in the extension.
 - Keep every verified balance tied to its provider and preserve the last successful timestamp on errors.
 
 - Add an optional Google Developer Program benefits reader for monthly Google AI Ultra credits. It checks account digests and reads explicit application status without acting on the benefit.
-- Extension 0.2.3 requests separate access to the benefits site and AI Studio from their respective popup buttons.
+- Extension 0.2.7 requests separate access to the benefits site and AI Studio from their respective popup buttons.
 - Store only the current grant status and entitlement, excluding account names, IDs and balances. Clear ambiguous or obsolete grants.
 - Add an opt-in Google AI Studio collector for project-level Gemini API free-tier peaks and limits.
 - Keep the two existing required Chrome origins and pairing unchanged.

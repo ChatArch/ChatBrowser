@@ -125,6 +125,8 @@ chatbrowser collector status --output json
 
 Load the printed extension directory as an unpacked extension in the intended Chrome profile. The first profile pairs with the local host. Use the popup for individual checks or to reopen the provider for sign-in. Reload the extension after upgrading its files.
 
+When the paired Chrome profile is running without normal windows, the collector creates a temporary minimized window. It only removes an untouched placeholder. A revised parser can recheck a previously unrecognized page once.
+
 On a temporary failure the collector retries just the affected source after 5 and 30 minutes, at most twice per daily window. Missed retries are combined after a restart. The popup shows the failed step and the next retry time when available. Login failures, mismatches and missing site permissions require manual attention.
 
 The collector checks the Microsoft Sponsorships balance and OpenAI Platform Credit grants at installation and daily at 09:00 Shanghai time. Chrome catches up at startup. It verifies a single student subscription or a matching API project before and after reading a single available $200 grant. Ambiguous results fail closed. The extension cannot infer an available amount from a subscription price. The local host retains up to 90 observation dates and the last valid balance on failure. If Chrome stops running, Glance marks old observations overdue after 36 hours.

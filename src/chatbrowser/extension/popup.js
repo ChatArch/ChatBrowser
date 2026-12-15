@@ -15,6 +15,12 @@ const labels = new Map([
   ["host_error", ["同步失败", "warn", "请检查本机 ChatBrowser 连接。"]],
 ]);
 const phases = new Map([
+  ["address","核对限额页地址"], ["project","核对项目参数"], ["period","确认过去一天"],
+  ["rows","查找模型表行"], ["width","检查表头列数"], ["duplicate","识别唯一模型表"],
+  ["category","识别类别列"], ["rpm","识别 RPM 列"], ["tpm","识别 TPM 列"],
+  ["rpd","识别 RPD 列"], ["chart","识别图表列"], ["header","识别模型表头"], ["switch","定位全部模型开关"], ["modal","检查弹窗遮挡"],
+  ["state","读取开关状态"], ["columns","核对模型列数"], ["metric","解析峰值和上限"],
+  ["name","核验模型名称"], ["empty","查找免费模型"],
   ["verify_before", "读取前核对项目"], ["read", "读取官方页面"],
   ["verify_after", "读取后核对项目"], ["record", "校验并保存结果"],
 ]);

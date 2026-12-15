@@ -37,7 +37,7 @@ function page({href = url, text = title, headings = header, models = [first], di
       return dialog ? [visible] : [];
     }},
   });
-  const read = async () => structuredClone(await runInContext("(" + gemini.read.toString() + ")(expected)", context));
+  const read = async (diagnose=false) => structuredClone(await runInContext("(" + gemini.read.toString() + ")(expected," + Boolean(diagnose) + ")", context));
   return {read, clicks: () => clicks, expand: () => { checked = "true"; }};
 }
 
@@ -102,5 +102,25 @@ test("invalid measurements and untrusted names never become free-tier observatio
                         [[first[0],"Live API","0 / 0","-","0 / 0",""]],
                         Array.from({length:101}, (_,i) => renamed("Gemini " + i))]) {
     assert.deepEqual(await page({models}).read(), invalid);
+  }
+});
+
+
+test("allow decorative sort icons and over-limit peaks, never return raw cells in diagnostics", async () => {
+  const headings = ["模型", "类别", "arrow_downward RPM","TPMinfo","RPD","图表"];
+  const data = await page({headings, models:[["Gemini Sample","Live API","23 / 15","144.06K / 250K","0 / 500",""],[""]]}).read(true);
+  assert.deepEqual(data.quota.models[0].rpm, [23,15]);
+  assert.deepEqual(data.quota.models[0].tpm, [144060,250000]);
+  assert.deepEqual(await page({models:[["private text"]]}).read(true), {status:"invalid_data", stage:"columns"});
+  assert.deepEqual(await page({headings:header.toReversed()}).read(true), {status:"invalid_data", stage:"width"});
+});
+
+test("compact layouts omit non-quota columns without shifting one metric into another", async () => {
+  for (const keep of [[0,2,3,4], [0,2,3,4,5], [0,1,2,3,4]]) {
+    const {quota} = await page({headings:keep.map(i => header[i]), models:[keep.map(i => first[i])]}).read();
+    assert.deepEqual(quota.models[0],{name:first[0], rpm:[0,5], tpm:[0,250000], rpd:[0,20]});
+  }
+  for (const bad of [["模型","RPM","TPM","TPM"], ["模型","RPD","RPM","TPM"], header.slice(0,4)]) {
+    assert.deepEqual(await page({headings:bad}).read(), invalid);
   }
 });

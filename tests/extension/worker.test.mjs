@@ -13,7 +13,9 @@ const events = {};
 const on = name => ({addListener: f => {events[name] = f;}});
 const expected = "a".repeat(64);
 const storage = {}, requests = [], actions = [];
-let current, active = false, results = [], scheduled, retry;
+const recoveryAlarm = "chatbrowser-recover";
+const fastPoll = (fn,ms) => { if (ms === 900) fn(); };
+let current, active = false, results = [], scheduled, retry, recovery;
 globalThis.chrome = {
   runtime: {
     id: "local", onInstalled: on("install"), onStartup: on("startup"), onMessage: on("message"),
@@ -29,12 +31,16 @@ globalThis.chrome = {
     onAlarm:on("alarm"),
     create(name, options) {
       if (name === alarm) scheduled = {name, ...options};
+      else if (name === recoveryAlarm) recovery = {name, ...options};
       else {
         assert.equal(name, retryAlarm);
         retry = {name, ...options};
       }
     },
-    clear(name) { assert.equal(name, retryAlarm); retry = undefined; },
+    clear(name) {
+      if (name === recoveryAlarm) recovery = undefined;
+      else { assert.equal(name, retryAlarm); retry = undefined; }
+    },
   },
   storage: {local:{get: () => structuredClone(storage), set: v => Object.assign(storage, structuredClone(v))}},
   tabs: {
@@ -49,7 +55,7 @@ globalThis.chrome = {
       assert.deepEqual(args,[expected]);
     } else if (func === gemini.read || func === ultra.read) {
       assert.equal(current,func===gemini.read ? gemini.url : ultra.url);
-      assert.deepEqual(args,[expected]);
+      assert.deepEqual(args,func===gemini.read ? [expected,true] : [expected]);
     } else assert.equal(current,func===azure.read ? azure.url : openai.url);
     return [{result:results.shift()}];
   }},
@@ -73,7 +79,7 @@ test("manifest keeps the native host and isolates the two optional Google origin
   assert.deepEqual(manifest.permissions,["alarms","storage","scripting","nativeMessaging"]);
 });
 test("no background permission prompt and no AI Studio tab until access is granted", async t => {
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   let allowed = false;
   chrome.permissions = {contains(permission) {
     assert.deepEqual(permission,gemini.permission);
@@ -103,7 +109,7 @@ test("daily alarm and catch-up schedule use Shanghai 09:00", () => {
   assert.equal(due({...last,status:"running"},now-1),true);
 });
 test("first sync, duplicate events, catch-up, manual refresh and error badge", async t => {
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   results = [{...ok,...row},ok,row,ok];
   events.install();
   events.startup();
@@ -129,13 +135,13 @@ test("first sync, duplicate events, catch-up, manual refresh and error badge", a
   assert.equal(requests.at(-1).client,requests[0].client);
 });
 test("org change after reading a grant discards the row", async t => {
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   results = [ok,row,{...ok,identity:"b".repeat(64)}];
   assert.deepEqual(await collect(openai,expected),{status:"account_mismatch"});
   assert.equal(current,null);
 });
 test("do not close a user-activated tab", async t => {
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   active = true;
   assert.deepEqual(await collect(azure),{status:"browser_error"});
   assert.equal(current,azure.url);
@@ -143,7 +149,7 @@ test("do not close a user-activated tab", async t => {
 });
 
 test("if a daily alarm overlaps a refresh, also collect the other due source", async t => {
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   storage.results[openai.id].attempted_at = "2021-01-01T00:00:00Z";
   results = [{...ok,...row},ok,row,ok];
   const from = requests.length;
@@ -156,7 +162,7 @@ test("if a daily alarm overlaps a refresh, also collect the other due source", a
 });
 
 test("a native failure clears running and a later launch respects backoff", async t => {
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   let now = Date.parse("2026-10-02T02:00:00Z");
   t.mock.method(Date, "now", () => now);
   storage.results = {[openai.id]:{status:"ok",attempted_at:new Date(now).toISOString()}};
@@ -190,7 +196,7 @@ test("a native failure clears running and a later launch respects backoff", asyn
 });
 
 test("ungranted Gemini skips startup and daily writes, refreshes on grant and preserves observations on revocation", async t => {
-  t.mock.method(globalThis, "setTimeout", fn => fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   const sources = [{id:gemini.id,expected}, {id:azure.id}, {id:openai.id,expected}];
   const records = [];
   const stamp = new Date().toISOString();
@@ -253,7 +259,7 @@ test("ungranted Gemini skips startup and daily writes, refreshes on grant and pr
 });
 
 test("the two Google origins are checked independently and never store grant details in Chrome", async t => {
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   const records = [];
   const sources = [gemini,ultra].map(({id})=>({id,expected}));
   t.mock.method(chrome.runtime,"sendNativeMessage",(_,message)=>{
@@ -307,7 +313,7 @@ test("only transient failures retry, coalescing missed alarms and stopping at th
 test("wait for slow DOM hydration but keep both identity checks and a finite deadline", async t => {
   let now = morning;
   t.mock.method(Date, "now", () => now);
-  t.mock.method(globalThis, "setTimeout", (fn, ms) => { now += ms; fn(); });
+  t.mock.method(globalThis, "setTimeout", (fn, ms) => { if (ms === 900) { now += ms; fn(); } });
   const phases = [];
   const transient = shell().slice(0, 12);
   results = [...transient, ok, ...transient, row, ...transient, ok];
@@ -325,7 +331,7 @@ test("wait for slow DOM hydration but keep both identity checks and a finite dea
 test("retry only the failed source at +5 and +30 minutes; manual retries cannot renew the budget", async t => {
   let now = morning;
   t.mock.method(Date, "now", () => now);
-  t.mock.method(globalThis, "setTimeout", fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   storage.results = {};
   const begin = requests.length;
   results = [{...ok,...row}, ok, ...shell()];
@@ -383,7 +389,7 @@ test("retry only the failed source at +5 and +30 minutes; manual retries cannot 
 test("settings outages retry a requested source only and never loop on wrong profile", async t => {
   let now = morning;
   t.mock.method(Date,"now",()=>now);
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   storage.results = {[azure.id]:failed("ok",now), [openai.id]:failed("ok",now)};
   const offline = t.mock.method(chrome.runtime,"sendNativeMessage",()=>{throw new Error("private detail");});
   events.message({op:"refresh",id:azure.id},{id:"local"},r=>assert.ok(r.ok));
@@ -416,7 +422,7 @@ test("settings outages retry a requested source only and never loop on wrong pro
 test("revoking permission cancels a scheduled source retry without overwriting its observation", async t => {
   let now = morning;
   t.mock.method(Date,"now",()=>now);
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   let allowed = true;
   chrome.permissions = {contains:()=>allowed};
   storage.results = {};
@@ -454,7 +460,7 @@ test("a +30 minute retry that would cross the daily boundary is not moved earlie
 test("an interrupted worker cannot replay a spent retry or leave the popup blocked", async t => {
   const now = morning + 31 * minute;
   t.mock.method(Date,"now",()=>now);
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   storage.results = {
     [azure.id]: {...failed("running", now), retries:2},
     [openai.id]:failed("ok",morning)
@@ -470,7 +476,7 @@ test("an interrupted worker cannot replay a spent retry or leave the popup block
 test("native validation failures carry a safe phase and independent sources still complete", async t => {
   let now = morning;
   t.mock.method(Date,"now",()=>now);
-  t.mock.method(globalThis,"setTimeout",fn=>fn());
+  t.mock.method(globalThis, "setTimeout", fastPoll);
   storage.results = {};
   const send = chrome.runtime.sendNativeMessage;
   t.mock.method(chrome.runtime,"sendNativeMessage",(_,msg)=>{
@@ -484,4 +490,129 @@ test("native validation failures carry a safe phase and independent sources stil
   assert.equal(storage.results[azure.id].stage, "record");
   assert.equal(storage.results[openai.id].status, "ok");
   assert.equal(retry.when, now + 5 * minute);
+});
+
+test("manual refresh after sleep cannot suppress another provider's overdue daily run", async t => {
+  let now = morning + 8 * minute;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", fastPoll);
+  storage.results = {[azure.id]:failed("ok", morning-1),[openai.id]:failed("ok", morning-1)};
+  const from = requests.length;
+  results = [{...ok, ...row},ok,row,ok];
+  events.message({op:"refresh",id:azure.id},{id:"local"},r=>assert.ok(r.ok));
+  await tick();
+  assert.equal(scheduled.when,nextRun(now));
+  assert.equal(retry.when,now+30000);
+  assert.equal(recovery,undefined);
+  now = retry.when;
+  events.alarm({name:retryAlarm});
+  await tick();
+  events.alarm({name:alarm});
+  await tick();
+  assert.deepEqual(requests.slice(from).filter(r=>r.op==="record").map(r=>r.id),[azure.id,openai.id]);
+  assert.equal(retry,undefined);
+  assert.equal(recovery,undefined);
+});
+
+test("a one-shot wake after eviction recovers only the interrupted source, with no popup", async t => {
+  const now = morning + 5 * minute;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", fastPoll);
+  storage.results = {
+    [azure.id]:{...withRetry(null,failed("browser_error",morning),false,morning),status:"running"},
+    [openai.id]:failed("ok",morning),
+  };
+  const from = requests.length;
+  results = [{...ok, ...row}];
+  events.alarm({name:recoveryAlarm});
+  await tick();
+  assert.deepEqual(requests.slice(from).filter(r=>r.op==="record").map(r=>r.id),[azure.id]);
+  assert.equal(storage.results[azure.id].retries,1);
+  assert.equal(retry,undefined);
+  assert.equal(recovery,undefined);
+});
+
+// Poll delays run immediately. Leave outstanding API timers observable so
+// each test can fire just the one that belongs to the stalled operation.
+function deadlines(t) {
+  const timers = new Map();
+  t.mock.method(globalThis,"setTimeout",(fn,ms)=>{
+    if (ms === 900) fn();
+    else timers.set(fn,ms);
+    return fn;
+  });
+  t.mock.method(globalThis,"clearTimeout",fn=>timers.delete(fn));
+  return () => {
+    assert.deepEqual([...timers.values()],[15000]);
+    timers.keys().next().value();
+  };
+}
+
+test("a stalled script times out, closes its tab, and cannot replace the next result", async t => {
+  const timeout = deadlines(t);
+  t.mock.method(Date,"now",()=>morning);
+  storage.results = {};
+  const script = chrome.scripting.executeScript;
+  let release;
+  t.mock.method(chrome.scripting,"executeScript",opts=>{
+    if (opts.func === azure.read) return new Promise(resolve=>{release=resolve;});
+    return script(opts);
+  });
+  results = [ok,row,ok];
+  events.startup();
+  await tick();
+  assert.equal(storage.results[azure.id].status,"running");
+  assert.deepEqual(recovery,{name:recoveryAlarm,when:morning + 5 * minute});
+  timeout();
+  await tick();
+  assert.equal(current,null);
+  assert.equal(storage.results[azure.id].status,"timeout");
+  assert.equal(storage.results[openai.id].status,"ok");
+  assert.equal(recovery,undefined);
+  assert.equal(retry.when,morning+5*minute);
+  release([{result:{...ok,...row}}]);
+  await tick();
+  assert.equal(storage.results[azure.id].status,"timeout");
+});
+
+test("a native settings request that never replies releases the manual control", async t => {
+  const timeout = deadlines(t);
+  t.mock.method(Date,"now",()=>morning);
+  storage.results = {[azure.id]:failed("ok",morning),[openai.id]:failed("ok",morning)};
+  const offline = t.mock.method(chrome.runtime,"sendNativeMessage",()=>new Promise(()=>{}));
+  events.startup();
+  await tick();
+  timeout();
+  await tick();
+  assert.equal(storage.error,"host_error");
+  assert.equal(retry.when,morning+5*minute);
+  offline.mock.restore();
+  results = [{...ok,...row}];
+  events.message({op:"refresh",id:azure.id},{id:"local"},r=>assert.ok(r.ok));
+  await tick();
+  assert.equal(storage.results[azure.id].status,"ok");
+  assert.equal(retry,undefined);
+});
+
+test("a revised parser rechecks only incompatible data once, with no popup", async t => {
+  t.mock.method(globalThis, "setTimeout", fastPoll);
+  const attempted_at = new Date().toISOString();
+  const records = [];
+  t.mock.method(chrome.runtime, "sendNativeMessage", (_, req) => {
+    if (req.op === "settings") return {ok:true,sources:[{id:gemini.id,expected}]};
+    records.push(req.id);
+    return {ok:true, status:req.status, attempted_at, last_success_at:null};
+  });
+  chrome.permissions = {contains:()=>true};
+  storage.hostFailure = null;
+  for (const status of ["ok","account_mismatch","auth_required","not_free","invalid_data"]) {
+    storage.results = {[gemini.id]:{status,attempted_at,retries:2}};
+    results = Array(20).fill({status:"invalid_data", stage:"header"});
+    events.install();
+    await tick();
+  }
+  assert.equal(storage.results[gemini.id].readerRevision,gemini.readerRevision);
+  events.startup();
+  await tick();
+  assert.deepEqual(records,[gemini.id]);
 });
