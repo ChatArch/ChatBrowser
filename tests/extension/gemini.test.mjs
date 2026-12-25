@@ -124,3 +124,12 @@ test("compact layouts omit non-quota columns without shifting one metric into an
     assert.deepEqual(await page({headings:bad}).read(), invalid);
   }
 });
+
+test("distinguish the AI Studio availability redirect without accepting quota from it", async () => {
+  const path = "/docs/available-regions";
+  const view = page({href: "https://aistudio.google.com" + path + "/?hl=en", checked:"false"});
+  assert.deepEqual(await view.read(true), {status:"availability_redirect"});
+  assert.equal(view.clicks(), 0);
+  assert.deepEqual(await page({href:"https://example.org" + path}).read(), invalid);
+  assert.deepEqual(await page({href:"https://aistudio.google.com" + path + "-other"}).read(), invalid);
+});

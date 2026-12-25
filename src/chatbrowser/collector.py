@@ -30,7 +30,7 @@ MODEL_NAME = re.compile(
 )
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{24,}|\d{9,}|\bprojects?(?:id)?\b", re.I)
 FAILURES = {"auth_required", "account_mismatch", "invalid_data", "network_error", "timeout", "browser_error"}
-GEMINI_FAILURES = FAILURES | {"not_free"}
+GEMINI_FAILURES = FAILURES | {"not_free", "availability_redirect"}
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.[0-9]{1,2})?")
 DIGEST = re.compile("[a-f0-9]{64}")
 LOCAL = timezone(timedelta(hours=8))
@@ -231,7 +231,7 @@ def _write(home, kind, expected, msg, now):
                 row = _balance(msg.get("balance"), today)
                 if history and row["observed_on"] < history[-1]["observed_on"]:
                     raise ValueError("stale page")
-                if kind == "openai-api-credit" and Decimal(row["total_usd"]) != Decimal("200"):
+                if kind == "openai-api-credit" and Decimal(row["total_usd"]) not in {100, 200}:
                     raise ValueError("ambiguous grant")
             except ValueError:
                 status = "invalid_data"

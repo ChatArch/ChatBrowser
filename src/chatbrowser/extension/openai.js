@@ -2,6 +2,7 @@
 // Keep both entry points self-contained for chrome.scripting.executeScript.
 export const openai = {
   id: "openai-api-credit",
+  readerRevision: 1,
   title: "ChatGPT Pro · API 赠金",
   url: "https://platform.openai.com/settings/organization/billing/credit-grants",
   verifyUrl: "https://platform.openai.com/settings/organization/projects",
@@ -105,8 +106,8 @@ export const openai = {
     }
     if (available.length !== 1) return invalid;
     const grant = available[0];
-    const amounts = grant.amount.match(/^(?:US)?\$\s*((?:0|[1-9]\d{0,2})(?:\.\d{1,2})?)\s*\/\s*(?:US)?\$\s*(200(?:\.0{1,2})?)$/);
-    if (!amounts || Number(amounts[1]) > 200) return invalid;
+    const amounts = grant.amount.match(/^(?:US)?\$\s*((?:0|[1-9]\d{0,2})(?:\.\d{1,2})?)\s*\/\s*(?:US)?\$\s*((?:100|200)(?:\.0{1,2})?)$/);
+    if (!amounts || Number(amounts[1]) > Number(amounts[2])) return invalid;
     const issued = iso(grant.start);
     const expires_on = iso(grant.end);
     const observed_on = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);

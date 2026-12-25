@@ -172,6 +172,12 @@ def test_only_the_configured_project_and_grant_are_accepted(paired):
     path = paired / "glance/private/openai-api-credit/pro.browser.json"
     packet = message(id=OPENAI, identity=digest(PROJECT))
     assert collector.dispatch(paired, packet, NOW)["status"] == "invalid_data"
+    packet["balance"] = {**CREDIT, "total_usd": "100.00"}
+    assert collector.dispatch(paired, packet, NOW)["status"] == "ok"
+    assert collector.load(path)["balance"] == packet["balance"]
+    invalid = {**packet, "balance": {**packet["balance"], "remaining_usd": "100.01"}}
+    assert collector.dispatch(paired, invalid, NOW)["status"] == "invalid_data"
+    assert collector.load(path)["balance"] == packet["balance"]
     packet["balance"] = {**CREDIT, "total_usd": "200"}
     assert collector.dispatch(paired, {**packet, "identity": digest(PROJECT.lower())}, NOW)["status"] == "account_mismatch"
     assert collector.dispatch(paired, packet, NOW)["status"] == "ok"

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2 - 2026-12-26
+
+- Verify a single active $100 or $200 OpenAI grant against its own face value in the extension and native host.
+- Extension 0.2.8 reports AI Studio availability redirects separately from parsing errors and retains the last verified quotas.
+
 ## 0.2.1 - 2026-12-16
 
 - Handle sortable model tables and recover from windowless Chrome sessions or interrupted workers.
