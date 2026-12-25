@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ChatBrowser · 订阅额度",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "在当前 Chrome 个人资料中定时读取订阅余额、免费用量限额和开发者赠金状态，保存到本机 ChatGlance。",
   "minimum_chrome_version": "120",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4S9KVX5WpFmDOrg10qIcL36m8GpLggRCQZgcy18BatQ8F8vU20dibe1GchuPW6Mfo1wOg4TIUMaDfUOmzI0kgrlKAayjv+V2XwKTE5Z/27d64tIg/Pn5MbXw7fc87axy3nxIG3MqHjGDHSZCRHnrr/csE5qQRVMicanqC4neJmwSLK5oDd0WTXRnVxeCqieKi/IcBAcgfUnUm/knl0UVUYlHFvMrrB3rA0jl+t1x2a3KH0xVlopMT9HmCjVwmNxig8o1SS2ek/Timb+S6fp5P/Eo3sTGgbNzO/VLJMYvB4hMzqI+GOds48TdZgUxHAnOw3JRou/lxIldhEVaFLQ5SwIDAQAB",

@@ -1,7 +1,7 @@
 // Chrome serializes read() into an isolated world. No project ID leaves it.
 export const gemini = {
   id: "gemini-api-free",
-  readerRevision: 3,
+  readerRevision: 4,
   title: "Gemini API · 免费额度",
   url: "https://aistudio.google.com/rate-limit?timeRange=last-1-day",
   permission: {origins: ["https://aistudio.google.com/*"]},
@@ -16,6 +16,10 @@ export const gemini = {
     const invalid = stage => diagnose ? {status:"invalid_data", stage} : {status:"invalid_data"};
     const auth = {status: "auth_required"};
     const url = new URL(location.href);
+    // Report the destination only. The docs page does not establish the cause.
+    if (url.origin === "https://aistudio.google.com" && /^\/docs\/available-regions\/?$/.test(url.pathname)) {
+      return {status: "availability_redirect"};
+    }
     if (url.origin !== "https://aistudio.google.com" || !/^\/rate-limit\/?$/.test(url.pathname)
         || url.searchParams.getAll("timeRange").length !== 1
         || url.searchParams.get("timeRange") !== "last-1-day"

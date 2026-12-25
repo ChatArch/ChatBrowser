@@ -10,6 +10,7 @@ const labels = new Map([
   ["network_error", ["连接失败", "warn", "请检查网络连接后再刷新。"]],
   ["timeout", ["采集超时", "warn", "请确认官方页面可以访问，然后刷新。"]],
   ["permission", ["需要授权", "warn"]],
+  ["availability_redirect", ["访问受限", "warn", "AI Studio 跳转到了地区可用性说明页。请核对官方访问条件，恢复后刷新。"]],
   ["not_free", ["未确认免费层级", "warn", "请在 Google AI Studio 检查已绑定项目的层级。"]],
   ["browser_error", ["采集失败", "warn", "请检查浏览器是否允许扩展访问官方页面。"]],
   ["host_error", ["同步失败", "warn", "请检查本机 ChatBrowser 连接。"]],

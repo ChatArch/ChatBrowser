@@ -149,3 +149,15 @@ test("US dollar localization and the State column use only the available row", a
     assert.deepEqual(await inject("read", {tables:[table(columns, [row])]}), invalid);
   }
 });
+
+test("use the single active grant after a change of face value and bound its balance", async () => {
+  const columns = ["Received", "State", "Balance", "Expires"];
+  const current = ["May 22, 2025", "Available", "US$2.41 / US$100.00", "Jun 22, 2025"];
+  const inactive = ["Apr 22, 2025", "Inactive", "US$0.00 / US$200.00", "-"];
+  const read = rows => inject("read", {tables: [table(columns, rows)]});
+  assert.deepEqual(await read([current, inactive]), {
+    status: "ok", balance: {...expectedBalance, total_usd: "100.00", remaining_usd: "2.41"},
+  });
+  assert.deepEqual(await read([current, active]), invalid);
+  assert.deepEqual(await read([[current[0], current[1], "$100.01 / $100", current[3]]]), invalid);
+});

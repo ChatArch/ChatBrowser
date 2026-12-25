@@ -116,11 +116,11 @@ chatbrowser collector status --output json
 
 临时故障会在首次失败后的第 5、30 分钟只补采该来源，每个采集周期最多两次。重启时合并已错过的补采。扩展会提示失败步骤和预计补采时间。登录失效、账号不匹配或未授权时需要人工处理。
 
-扩展首次安装时采集一次，之后每天北京时间 09:00 运行，Chrome 启动时补采错过的最近一次。Azure 只接受 Microsoft Sponsorships 显示的唯一学生订阅。OpenAI 在读取 Credit grants 前后均核对 API 项目，只接受唯一的 200 美元有效赠金，不以月费推断余额。来源不明确时提示检查，保留上次有效余额及最近 90 个数据日期。连续 36 小时未成功时 Glance 提示检查。
+扩展首次安装时采集一次，之后每天北京时间 09:00 运行，Chrome 启动时补采错过的最近一次。Azure 只接受 Microsoft Sponsorships 显示的唯一学生订阅。OpenAI 在读取 Credit grants 前后均核对 API 项目，只接受唯一一笔面额为 100 或 200 美元的有效赠金，不以月费推断余额。来源不明确时提示检查，保留上次有效余额及最近 90 个数据日期。连续 36 小时未成功时 Glance 提示检查。
 
 Gemini 使用 [Google AI Studio 速率限制页](https://aistudio.google.com/rate-limit?timeRange=last-1-day) 地址中的项目 ID 绑定。保持选中该免费项目，在扩展弹窗点击「授权并刷新」，单独允许访问 `aistudio.google.com`。扩展核对项目 ID 的 SHA-256 摘要、免费层级和过去 1 天的时间范围，只展开模型列表。采集不需要 API 密钥，不发送生成请求，也不会切换项目或更改结算。未授权或已撤回授权时，定时任务跳过 AI Studio，保留上次观测结果，工具栏图标仍反映其他来源的状态。通过弹窗授权后立即刷新。
 
-私有快照 `glance/private/gemini-api-free/free.browser.json` 记录各模型过去 1 天的 RPM、TPM、RPD 峰值和限额。横线表示缺少该项数据，和「无限制」分开保存。排除工具及无免费额度的模型。峰值不能用于推算当前剩余额度。临时采集失败时保留上次有效数据。项目不符（`account_mismatch`）或无法确认免费层级（`not_free`）时清空额度和上次成功时间。
+私有快照 `glance/private/gemini-api-free/free.browser.json` 记录各模型过去 1 天的 RPM、TPM、RPD 峰值和限额。横线表示缺少该项数据，和「无限制」分开保存。排除工具及无免费额度的模型。峰值不能用于推算当前剩余额度。临时采集失败时保留上次有效数据。若 AI Studio 跳转至地区可用性说明页，扩展会提示访问受限，保留历史读数并在下个每日周期重试。项目不符（`account_mismatch`）或无法确认免费层级（`not_free`）时清空额度和上次成功时间。
 
 Google AI Ultra 的 `collector bind gemini-ultra-credit --apply` 只接收登录邮箱去掉首尾空白、转小写后的 SHA-256 摘要，格式为 64 位小写十六进制，拒绝邮箱明文。弹窗单独请求 `me.developers.google.com` 权限。跳过或撤回授权只暂停此来源，不影响 AI Studio。
 
