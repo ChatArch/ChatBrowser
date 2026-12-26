@@ -144,3 +144,14 @@ chatbrowser collector gemini-web status --output json
 首次自动采集后，在 ChatGlance 0.5.10 及以上版本的私有套餐文件 `glance/private/google-ai/<id>.json` 中设置 `account_sha256` 为同一摘要、`auto_update` 为 true。独立观测文件 `<id>.browser.json` 由本机接收端原子写入，只包含来源与身份校验、状态、时间、五小时和每周用量。账号不符或采集失败时隐藏旧用量。运行态文件放在 `$CHATARCH_HOME/chatbrowser/gemini-web/`。
 
 Chrome 需加载此资料并保持登录。扩展每 30 分钟核对一次，重启后补采。若重置更早，在重置后约一分钟复查。临时故障会在 5 分钟、再过 15 分钟后补采。可在弹窗查看下次检查或立即刷新。扩展只读取用量页，不发起模型请求。
+
+## macOS 自动唤起已配对的资料
+
+浏览器没有加载某个资料时，其扩展可能收不到定时事件。先在各资料的 Chrome 版本信息页核实个人资料路径的最后一级目录名。下面的目录名仅为示例，必须与本机实际安装和配对一致。可只传其中一项。
+
+```text
+chatbrowser collector wake --credits-profile "Profile 2" --gemini-profile "Profile 3"
+chatbrowser collector wake --credits-profile "Profile 2" --gemini-profile "Profile 3" --apply --output json
+```
+
+默认预览。可用当前登录用户的 LaunchAgent 每分钟运行一次带 --apply 的命令。使用绝对路径和原有 CHATARCH_HOME。仅对已绑定、已配对且超过原计划 30 秒仍未尝试的来源请求启动对应 Chrome 资料，不指定网页、调试端口或复制会话。Chrome 可能在此前已退出时启动。插件按原权限进行只读查询，自行管理临时窗口。返回 requested 仅代表已请求启动，需用对应 status 的新时间核实成功。若没有新回执，首次等待 10 分钟，之后每小时最多再尝试一次。若本机睡眠、用户未登录桌面、扩展已禁用或站点登录已过期，请恢复相应条件。
