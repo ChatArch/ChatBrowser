@@ -142,3 +142,20 @@ For Google AI Ultra, pipe only the 64 lowercase hexadecimal characters of the SH
 The reader checks the account button and current $40 card on the [Google Developer Program benefits page](https://me.developers.google.com/benefits). It recognizes the Chinese layout including the mixed-language billing setup prompt. It never clicks, selects a billing account or applies credits. The private file `glance/private/gemini-ultra-credit/ultra.browser.json` includes the grant month, face value, expiry, application status and whether billing is available. It contains no spendable balance, email address or billing account ID. A mismatched account, expired or past-month card, or unverified form clears the old grant. Temporary connection failures preserve a current observation with a failure status.
 
 The default runtime root is `~/.chatarch` (override with `CHATARCH_HOME`). The host, binding digests and extension live in `chatbrowser/collector`. The only Chrome registration is a Native Messaging manifest for this extension ID. Glance reads private snapshots at `glance/private/azure-student-credit/students.browser.json` and `glance/private/openai-api-credit/pro.browser.json`. Browser credentials and page contents stay in Chrome.
+
+## Gemini usage in a separate Chrome profile
+
+ChatBrowser 0.2.4 adds a dedicated read-only collector for one named Google AI row on the [Gemini usage page](https://gemini.google.com/usage). It has site access only to Gemini and no cookies permission. The first successful observation of both windows on the pre-bound account pairs that Chrome profile. The original subscription collector remains independent.
+
+```text
+chatbrowser collector gemini-web install
+chatbrowser collector gemini-web install --apply
+chatbrowser collector gemini-web bind google-ai-team --apply
+chatbrowser collector gemini-web status --output json
+```
+
+Replace google-ai-team with the named Glance source ID. Pipe only the 64 lowercase hex characters of the SHA-256 digest of the trimmed lowercase sign-in email encoded as UTF-8 to bind. Load the unpacked directory printed by install in the intended Chrome profile. On upgrade, reinstall and reload this collector.
+
+After successful pairing, set `account_sha256` to the same digest and `auto_update` to true in the private plan at `glance/private/google-ai/<id>.json` for ChatGlance 0.5.10 or newer. The native host writes the adjacent `<id>.browser.json` atomically with only a source and account check, status, timestamps, five-hour and weekly usage. Failures and account mismatches hide old readings. Local pairing state lives in `$CHATARCH_HOME/chatbrowser/gemini-web/`.
+
+Keep this Chrome profile loaded and signed in. The collector checks every 30 minutes, catches up on startup and checks about a minute after earlier resets. Temporary failures retry after 5 minutes and again 15 minutes later. Use the popup to see the next scheduled check or refresh on demand. No model requests are made.

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <title>ChatBrowser · Gemini 用量</title>
+    <link rel="stylesheet" href="popup.css">
+    <script type="module" src="popup.js"></script>
+  </head>
+  <body>
+    <header>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8m-8 0 3-3"/>
+      </svg>
+      <h1>Gemini 网页用量</h1>
+      <span>ChatBrowser</span>
+    </header>
+    <main aria-live="polite">
+      <div class="line"><strong>5 小时与每周额度</strong><span id="status">正在读取</span></div>
+      <p id="note" hidden></p>
+      <dl>
+        <dt>上次尝试</dt><dd id="attempt">—</dd>
+        <dt>上次成功</dt><dd id="success">—</dd>
+        <dt>下次采集</dt><dd id="next">—</dd>
+      </dl>
+      <div class="line">
+        <a href="https://gemini.google.com/usage" target="_blank" rel="noopener noreferrer">官方用量 ↗</a>
+        <button type="button" id="refresh" disabled>立即刷新</button>
+      </div>
+    </main>
+    <footer>北京时间 · 每 30 分钟只读更新，重置后提前检查</footer>
+  </body>
+</html>

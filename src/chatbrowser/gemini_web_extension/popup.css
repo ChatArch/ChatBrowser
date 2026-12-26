@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light dark;
+  --muted: #536476;
+  --line: #dbe3ec;
+  --accent: #1857b4;
+  --ok: #06714b;
+  --warn: #9b4609;
+  --card: #fff;
+  background: #f4f6fa;
+  color: #182232;
+  font: 13px/1.45 system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --muted: #adb9cc;
+    --line: #353e4b;
+    --accent: #91baff;
+    --ok: #80dfbb;
+    --warn: #ffbe83;
+    --card: #20242c;
+    background: #15181d;
+    color: #f3f5fa;
+  }
+}
+body { width: 322px; margin: 0; padding: 14px; }
+header, .line { display: flex; align-items: center; gap: 6px; }
+svg { width: 25px; height: 25px; stroke: var(--accent); fill: none; stroke-width: 2; stroke-linecap: round; }
+circle { opacity: .4; }
+h1 { font-size: 17px; margin: 0; }
+header span, footer, dt { color: var(--muted); font-size: 12px; }
+header span { margin-left: auto; }
+main { padding: 14px; margin: 12px 0; background: var(--card); border: 1px solid var(--line); border-radius: 13px; }
+.line { justify-content: space-between; }
+strong { font-size: 14px; }
+#status {
+  color: var(--muted); background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 12px; font-weight: 600; border-radius: 12px; padding: 3px 9px;
+}
+#status[data-state="ok"] { color: var(--ok); }
+#status[data-state="running"] { color: var(--accent); }
+#status[data-state="warn"], #note { color: var(--warn); }
+#note { margin: 8px 0 0; }
+dl { display: grid; grid-template-columns: 1fr auto; row-gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+dd { text-align: right; font-variant-numeric: tabular-nums; margin: 0; }
+a, button { color: var(--accent); }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; }
+button { cursor: pointer; border: 1px solid var(--line); background: transparent; border-radius: 8px; padding: 5px 11px; font: inherit; }
+button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
+button:disabled { opacity: .75; cursor: default; }
+footer { text-align: center; }

@@ -127,3 +127,20 @@ Google AI Ultra 的 `collector bind gemini-ultra-credit --apply` 只接收登录
 扩展只读核对 [Google Developer Program 权益页](https://me.developers.google.com/benefits) 的账号按钮和当月 40 美元赠金卡，支持中文布局及中英混合的未开通结算提示。即使页面提供创建结算账号的按钮，扩展也不会点击、选择账号或应用赠金。私有文件 `glance/private/gemini-ultra-credit/ultra.browser.json` 记录赠金月份、面额、到期日、应用状态和是否有可用结算账号。该文件不含可用余额、邮箱或结算账号编号。账号不符、过期、跨月或表单无法核实时清空旧赠金。临时连接失败时保留当月有效观测并标记失败。
 
 运行根目录默认为 `~/.chatarch`，可用 `CHATARCH_HOME` 指定。扩展、本机接收端和绑定摘要放在 `chatbrowser/collector`，Chrome 的 Native Messaging 注册文件只允许指定扩展 ID。本机将私有结果写入 `glance/private/azure-student-credit/students.browser.json` 和 `glance/private/openai-api-credit/pro.browser.json`。登录凭据与页面原文留在 Chrome。
+
+## Gemini 网页用量（独立 Chrome 资料）
+
+ChatBrowser 0.2.4 起，可用一个单独的只读扩展为一个具名的 Google AI 账号采集 [Gemini 网页用量](https://gemini.google.com/usage)。原订阅扩展、配对和权限不变。只授予 Gemini 网站访问权限，没有 Cookie 读取权限。只有当前账号与预先绑定的邮箱摘要匹配并成功读取两个窗口，才会锁定该 Chrome 资料。
+
+```text
+chatbrowser collector gemini-web install
+chatbrowser collector gemini-web install --apply
+chatbrowser collector gemini-web bind google-ai-team --apply
+chatbrowser collector gemini-web status --output json
+```
+
+把示例中的 google-ai-team 替换为 Glance 的具名来源 ID。运行 bind 时，标准输入只接收登录邮箱去掉首尾空白、转小写后按 UTF-8 计算的 SHA-256 摘要（64 个小写十六进制字符）。在目标 Chrome 资料的扩展程序管理页加载安装命令返回的已解压目录。升级时重新运行安装并重载该扩展。
+
+首次自动采集后，在 ChatGlance 0.5.10 及以上版本的私有套餐文件 `glance/private/google-ai/<id>.json` 中设置 `account_sha256` 为同一摘要、`auto_update` 为 true。独立观测文件 `<id>.browser.json` 由本机接收端原子写入，只包含来源与身份校验、状态、时间、五小时和每周用量。账号不符或采集失败时隐藏旧用量。运行态文件放在 `$CHATARCH_HOME/chatbrowser/gemini-web/`。
+
+Chrome 需加载此资料并保持登录。扩展每 30 分钟核对一次，重启后补采。若重置更早，在重置后约一分钟复查。临时故障会在 5 分钟、再过 15 分钟后补采。可在弹窗查看下次检查或立即刷新。扩展只读取用量页，不发起模型请求。

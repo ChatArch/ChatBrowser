@@ -46,4 +46,4 @@ where = ["src"]
 include-package-data = true
 
 [tool.setuptools.package-data]
-chatbrowser = ["extension/*.json", "extension/*.js", "extension/*.css", "extension/*.html"]
+chatbrowser = ["extension/*.json", "extension/*.js", "extension/*.css", "extension/*.html", "gemini_web_extension/*.json", "gemini_web_extension/*.js", "gemini_web_extension/*.html", "gemini_web_extension/*.css"]

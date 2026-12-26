@@ -77,9 +77,9 @@ def load(path):
 
 
 @contextmanager
-def exclusive(home: Path):
+def exclusive(home: Path, *, gemini_web=False):
     _directory(home / "chatbrowser")
-    folder = home / "chatbrowser/collector"
+    folder = home / "chatbrowser" / ("gemini-web" if gemini_web else "collector")
     _directory(folder)
     fd = os.open(folder / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "a") as handle:
@@ -276,8 +276,12 @@ def dispatch(home: Path, msg, now=None):
         return _write(home, kind, enabled[kind], msg, now or datetime.now(timezone.utc))
 
 
-def serve(home, origin, reader, writer):
-    if origin != ORIGIN:
+def serve(home, origin, reader, writer, *, gemini_web=False):
+    identity, handler = ORIGIN, dispatch
+    if gemini_web:
+        from . import gemini_web as usage
+        identity, handler = usage.ORIGIN, usage.dispatch
+    if origin != identity:
         return 1
     try:
         size, = struct.unpack("=I", reader.read(4))
@@ -287,9 +291,9 @@ def serve(home, origin, reader, writer):
         if len(body) != size:
             raise ValueError("truncated")
         msg = json.loads(body)
-        if size > 4096 and not (isinstance(msg, dict) and msg.get("op") == "record" and msg.get("id") == GEMINI):
+        if size > 4096 and not (not gemini_web and isinstance(msg, dict) and msg.get("op") == "record" and msg.get("id") == GEMINI):
             raise ValueError("invalid length")
-        response = dispatch(home, msg)
+        response = handler(home, msg)
     except (KeyError, ValueError, TypeError, RecursionError, OSError, OverflowError, struct.error):
         response = {"ok": False, "error": "host_error"}
     payload = json.dumps(response).encode()
