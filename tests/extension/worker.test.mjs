@@ -16,6 +16,11 @@ const storage = {}, requests = [], actions = [];
 const recoveryAlarm = "chatbrowser-recover";
 const fastPoll = (fn,ms) => { if (ms === 900) fn(); };
 let current, active = false, results = [], scheduled, retry, recovery;
+// Exercise scheduling with synthetic, already-validated Azure readings.
+// The real network reader has its own isolated fixtures in azure.test.mjs.
+test.beforeEach(t => {
+  t.mock.method(azure, "fetchBalance", async () => results.shift());
+});
 globalThis.chrome = {
   runtime: {
     id: "local", onInstalled: on("install"), onStartup: on("startup"), onMessage: on("message"),
@@ -143,8 +148,8 @@ test("org change after reading a grant discards the row", async t => {
 test("do not close a user-activated tab", async t => {
   t.mock.method(globalThis, "setTimeout", fastPoll);
   active = true;
-  assert.deepEqual(await collect(azure),{status:"browser_error"});
-  assert.equal(current,azure.url);
+  assert.deepEqual(await collect(openai,expected),{status:"browser_error"});
+  assert.equal(current,openai.verifyUrl);
   active = false;
 });
 
@@ -320,10 +325,10 @@ test("wait for slow DOM hydration but keep both identity checks and a finite dea
   assert.deepEqual(await collect(openai,expected,stage=>phases.push(stage)), {...row,identity:expected});
   assert.deepEqual(phases, ["verify_before","read","verify_after"]);
   results = [...Array(55).fill({status:"pending"}), {...row,...ok}];
-  assert.deepEqual(await collect(azure), {...row,...ok});
+  assert.deepEqual(await collect({...azure,fetchBalance:null}), {...row,...ok});
   const start = now;
   results = [];
-  assert.deepEqual(await collect(azure), {status:"timeout"});
+  assert.deepEqual(await collect({...azure,fetchBalance:null}), {status:"timeout"});
   assert.equal(now - start, 90000);
   assert.equal(current, null);
 });
@@ -548,15 +553,15 @@ function deadlines(t) {
   };
 }
 
-test("a stalled script times out, closes its tab, and cannot replace the next result", async t => {
+test("a stalled balance fetch is aborted, cannot open a tab or replace the next result", async t => {
   const timeout = deadlines(t);
   t.mock.method(Date,"now",()=>morning);
   storage.results = {};
-  const script = chrome.scripting.executeScript;
-  let release;
-  t.mock.method(chrome.scripting,"executeScript",opts=>{
-    if (opts.func === azure.read) return new Promise(resolve=>{release=resolve;});
-    return script(opts);
+  let release, signal;
+  const create = t.mock.method(chrome.tabs,"create");
+  azure.fetchBalance.mock.mockImplementation(s => {
+    signal = s;
+    return new Promise(resolve=>{release=resolve;});
   });
   results = [ok,row,ok];
   events.startup();
@@ -570,7 +575,9 @@ test("a stalled script times out, closes its tab, and cannot replace the next re
   assert.equal(storage.results[openai.id].status,"ok");
   assert.equal(recovery,undefined);
   assert.equal(retry.when,morning+5*minute);
-  release([{result:{...ok,...row}}]);
+  assert.ok(signal.aborted);
+  assert.deepEqual(create.mock.calls.map(call => call.arguments[0].url), [openai.verifyUrl]);
+  release({...ok,...row});
   await tick();
   assert.equal(storage.results[azure.id].status,"timeout");
 });
@@ -726,4 +733,21 @@ test("a reader upgrade refreshes both invalid Google pages once and keeps the ne
   assert.deepEqual(records,[gemini.id,ultra.id]);
   assert.ok(records.every(id => storage.results[id].status === "ok"));
   assert.equal(retry.when,morning + 60 * minute);
+});
+
+test("Azure never needs a window or tab, including when a direct read fails", async t => {
+  const enumerate = t.mock.fn(() => { throw Error("no windows"); });
+  const create = t.mock.method(chrome.tabs, "create");
+  const old = chrome.windows;
+  chrome.windows = {getAll: enumerate};
+  try {
+    for (const result of [{...ok,...row}, {status:"auth_required"}, {status:"invalid_data"}, {status:"network_error"}]) {
+      results = [result];
+      assert.deepEqual(await collect(azure),result);
+      assert.equal(enumerate.mock.callCount(),0);
+      assert.equal(create.mock.callCount(),0);
+    }
+  } finally {
+    chrome.windows = old;
+  }
 });

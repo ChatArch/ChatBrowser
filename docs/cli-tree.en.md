@@ -112,7 +112,9 @@ chatbrowser collector status --output json
 
 Load the printed extension directory as an unpacked extension in the intended Chrome profile. The first profile pairs with the local host. Use the popup for individual checks or to reopen the provider for sign-in. Reload the extension after upgrading its files.
 
-When the paired Chrome profile is running without normal windows, the collector creates a temporary minimized window. It only removes an untouched placeholder. A revised parser can recheck a previously unrecognized page once.
+The paired extension checks the Azure balance page directly. Chrome handles sign-in for this request. The worker reads only the embedded balance data, checks the subscription, amounts and dates, and stops on a sign-in redirect. It never opens a window or a tab for this request.
+
+For sources that require a rendered page, when the paired Chrome profile is running without normal windows, the collector creates a temporary minimized window. It only removes an untouched placeholder. A revised parser can recheck a previously unrecognized page once.
 
 On a temporary failure the collector retries the affected source after 5 and 30 minutes. This short retry budget resets daily at 09:00 Shanghai time. Missed retries are combined after a restart. The popup shows the failed step and the next retry time when available. Login failures, mismatches and missing site permissions require manual attention.
 

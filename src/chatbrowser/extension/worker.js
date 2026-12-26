@@ -83,6 +83,14 @@ export async function collect(source, expected, mark = () => {}) {
   let tabId, owner;
   try {
     if (!await bounded(canRead(source))) return failure;
+    if (source.fetchBalance) {
+      const controller = new AbortController();
+      try {
+        return await bounded(source.fetchBalance(controller.signal));
+      } finally {
+        controller.abort();
+      }
+    }
     const first = source.verifyUrl || source.url;
     owner = await collectionWindow(bounded);
     const options = {url: first, active: false};

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6 - 2026-12-27
+
+- Read Azure for Students balances directly in the paired extension worker. Validate the subscription, amounts and dates without executing portal scripts. Stop at login redirects and keep the last verified reading.
+
 ## 0.2.5 - 2026-12-26
 
 - Add an opt-in macOS wake command for paired Chrome collectors. Request an existing profile only when local observation times are overdue. Throttle missed wake requests separately from successful collections.
