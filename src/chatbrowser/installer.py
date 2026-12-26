@@ -37,26 +37,35 @@ def _manifest_path() -> Path:
     return chrome / "NativeMessagingHosts" / (collector.HOST + ".json")
 
 
-def _artifacts(root: Path, folder: Path, manifest: Path) -> dict[Path, bytes]:
+def _artifacts(root: Path, folder: Path, manifest: Path, *, gemini_web=False) -> dict[Path, bytes]:
+    provider = collector
+    if gemini_web:
+        from . import gemini_web as provider
     launcher = folder / "native-host"
     script = (
         "#!/bin/sh\n"
         f"export CHATARCH_HOME={shlex.quote(str(root))}\n"
-        f'exec {shlex.quote(sys.executable)} -I -m chatbrowser.collector "$@"\n'
+        f'exec {shlex.quote(sys.executable)} -I -m {provider.__name__} "$@"\n'
     )
     host = {
-        "name": collector.HOST,
+        "name": provider.HOST,
         "description": "ChatBrowser subscription collector",
         "path": str(launcher),
         "type": "stdio",
-        "allowed_origins": [collector.ORIGIN],
+        "allowed_origins": [provider.ORIGIN],
     }
     extension = folder / "extension"
     payload = {
         extension / item.name: item.read_bytes()
-        for item in files("chatbrowser").joinpath("extension").iterdir()
+        for item in files("chatbrowser").joinpath("gemini_web_extension" if gemini_web else "extension").iterdir()
         if item.is_file() and item.name.endswith((".js", ".html", ".css", ".json"))
     }
+    if gemini_web:
+        for name in ("window.js", "waiting.html"):
+            payload[extension / name] = files("chatbrowser").joinpath("extension", name).read_bytes()
+        required = {"reader.js", "worker.js", "popup.html", "popup.js", "popup.css"}
+        if not all(extension / name in payload for name in required):
+            raise ValueError("incomplete Gemini collector")
     if extension / "manifest.json" not in payload:
         raise ValueError("missing Chrome manifest")
     payload[launcher] = script.encode()
@@ -64,17 +73,23 @@ def _artifacts(root: Path, folder: Path, manifest: Path) -> dict[Path, bytes]:
     return payload
 
 
-def install(apply: bool) -> dict:
+def install(apply: bool, *, gemini_web=False) -> dict:
     root = home()
     folder = root / "chatbrowser/collector"
     manifest = _manifest_path()
-    payload = _artifacts(root, folder, manifest)
+    host = collector.HOST
+    if gemini_web:
+        from .gemini_web import HOST
+        host = HOST
+        manifest = manifest.with_name(host + ".json")
+        folder = root / "chatbrowser/gemini-web"
+    payload = _artifacts(root, folder, manifest, gemini_web=gemini_web)
     receipt = folder / "install.json"
 
     def check_targets():
         _check_path(receipt)
         previous = collector.load(receipt)
-        if receipt.exists() and (previous.get("host") != collector.HOST or not isinstance(previous.get("files"), dict)):
+        if receipt.exists() and (previous.get("host") != host or not isinstance(previous.get("files"), dict)):
             raise ValueError("unmanaged receipt")
         for path, content in payload.items():
             _check_path(path)
@@ -89,11 +104,11 @@ def install(apply: bool) -> dict:
 
     check_targets()
     if apply:
-        with collector.exclusive(root):
+        with collector.exclusive(root, gemini_web=gemini_web):
             check_targets()
             for path, content in payload.items():
                 collector.atomic(path, content, 0o700 if path == folder / "native-host" else 0o600)
-            collector.save(receipt, {"host": collector.HOST, "files": {
+            collector.save(receipt, {"host": host, "files": {
                 str(path): sha256(content).hexdigest() for path, content in payload.items()
             }})
     return {"mode": "installed" if apply else "dry-run", "extension": str(folder / "extension"),

@@ -365,3 +365,48 @@ def disconnect_command(session_id: str, output: str) -> None:
 
 if __name__ == "__main__":
     main()
+
+
+@collector_group.group(name="gemini-web")
+def gemini_web_group():
+    """Manage a separate Chrome profile for one Gemini personal subscription."""
+
+
+@gemini_web_group.command(name="install")
+@click.option("--apply", is_flag=True, help="Install the dedicated Gemini collector and native host.")
+def gemini_web_install(apply):
+    """Preview or install the independent Gemini usage collector."""
+    try:
+        _emit(_collector_installer().install(apply, gemini_web=True))
+    except (OSError, ValueError, RecursionError):
+        raise click.ClickException("Cannot install Gemini collector. Check paths and ownership.") from None
+
+
+@gemini_web_group.command(name="bind", cls=_PrivateBind)
+@click.argument("source_id")
+@click.option("--apply", is_flag=True, required=True)
+def gemini_web_bind(source_id, apply):
+    """Bind a named Google AI row using only the email SHA-256 digest on stdin."""
+    installer = _collector_installer()
+    from . import gemini_web
+    stream = click.get_binary_stream("stdin")
+    if stream.isatty():
+        raise click.ClickException("Pipe one digest to stdin.")
+    try:
+        value = stream.read(68).decode("ascii").removesuffix("\n").removesuffix("\r")
+        gemini_web.bind(installer.home(), source_id, value)
+    except (OSError, ValueError, TypeError, RecursionError):
+        raise click.ClickException("Cannot bind Gemini source. Check its ID, digest and existing binding.") from None
+    click.echo("Bound Gemini web source.")
+
+
+@gemini_web_group.command(name="status")
+@click.option("--output", default="text", show_default=True, type=OUTPUT_CHOICES)
+def gemini_web_status(output):
+    """Show only Gemini pairing, status and observation times."""
+    installer = _collector_installer()
+    from . import gemini_web
+    try:
+        _emit(gemini_web.status(installer.home()), output=output)
+    except (OSError, ValueError, TypeError, RecursionError):
+        raise click.ClickException("Cannot read Gemini collector state.") from None

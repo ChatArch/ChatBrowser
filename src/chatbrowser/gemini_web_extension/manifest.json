@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "ChatBrowser · Gemini 网页用量",
+  "version": "0.1.0",
+  "description": "在此 Chrome 个人资料中每 30 分钟只读核对 Gemini 的五小时和每周用量。",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA8AxrKBwnJu5yV9VbOo/wuztjusNAuq3Vx8Z6peZm/NL3TR4MCCB0KEaKI3kMzdy5js6hGYrnrhPoOlno5fvisR6lTGPSkAi2rT3XJR7O3e/MY+dYPuHLO0MAHG6HSgrh5B3TdCX0pxTPq8RCFSIOCmkpJHhcErXl9/sI7iDJJxetwtqP6l5YOZpW8cJUxjbdIzC/h6Txn7hFgr5+Lp8OJIu44h5N+Fa/oU7t9XXiMwuxtBGmKGQVS+hvidPLRZnIyssUtpw7/M/fulYN1jkBuC9M/OyS9zixRh4Zg8VcledjaqlhdUkXcOHTfqb1FIhlPAJslgXY6G2czeBQmGpS+wIDAQAB",
+  "permissions": [
+    "alarms",
+    "storage",
+    "scripting",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://gemini.google.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "ChatBrowser · Gemini 网页用量",
+    "default_popup": "popup.html"
+  }
+}

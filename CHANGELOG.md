@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4 - 2026-12-26
+
+- Add a dedicated Gemini usage collector for a second Chrome profile, with independent pairing, account checks and 30-minute updates. The original collector keeps its existing permissions.
+
 ## 0.2.3 - 2026-12-26
 
 - Extension 0.2.9 reads the AI Studio model switch through its visible associated label and recognizes the Google Developer Program billing setup notice without activating it.
