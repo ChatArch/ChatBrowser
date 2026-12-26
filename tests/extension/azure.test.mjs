@@ -173,3 +173,99 @@ test("Azure inline reader enforces exact USD cents and matching official calenda
   const result = await readAzureHtml(page({...student,MonetaryCap:0.30,RemainingBalance:0.10,ToDateRegistrationTotalPrice:0.20}));
   assert.deepEqual(result.balance,{total_usd:"0.30",remaining_usd:"0.10",observed_on:"2025-02-12",expires_on:"2025-09-30"});
 });
+
+// The native fetch function is replaced in every transport test. Responses
+// use byte streams so a truncated or oversized body cannot pass as HTML.
+const encode = text => new TextEncoder().encode(text);
+function inlineResponse({status=200, url=azure.url, redirected=false, type="basic",
+                         headers={"Content-Type":"text/html; charset=utf-8"},
+                         chunks=[encode(page(student))]} = {}) {
+  const body = chunks === null ? null : new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+  return {status, ok:status>=200 && status<300, url, redirected, type, headers:new Headers(headers), body};
+}
+
+test("the background balance fetch makes one credentialed GET without cache, referrer or redirects", async t => {
+  const html = page(student, student);
+  const bytes = encode(html);
+  const signal = new AbortController().signal;
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    inlineResponse({chunks:[bytes.slice(0,83), bytes.slice(83)]}));
+  assert.deepEqual(await azure.fetchBalance(signal), await readAzureHtml(html));
+  assert.equal(fetch.mock.callCount(), 1);
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, azure.url);
+  assert.equal(options.method ?? "GET", "GET");
+  assert.equal(options.credentials, "include");
+  assert.equal(options.cache, "no-store");
+  assert.equal(options.redirect, "manual");
+  assert.equal(options.referrerPolicy, "no-referrer");
+  assert.equal(options.signal, signal);
+  assert.equal(options.body, undefined);
+});
+
+test("the background reader stops at opaque login redirects, other redirects and auth failures", async t => {
+  let fixture;
+  const fetch = t.mock.method(globalThis, "fetch", async () => inlineResponse(fixture));
+  const cases = [{type:"opaqueredirect",status:0,url:"",chunks:null},
+    ...[300,301,302,303,307,308,399,401,403].map(status => ({status}))];
+  for (fixture of cases) {
+    assert.deepEqual(await azure.fetchBalance(), {status:"auth_required"});
+  }
+  assert.equal(fetch.mock.callCount(), cases.length);
+});
+
+test("a 200 response still needs the exact Azure balance URL, HTML type, body and bounded length", async t => {
+  let fixture;
+  t.mock.method(globalThis, "fetch", async () => inlineResponse(fixture));
+  for (fixture of [
+    {url:azure.url+"?other"}, {url:azure.url+"/"}, {url:"https://example.invalid/Balance"},
+    {redirected:true}, {headers:{}}, {headers:{"Content-Type":"application/json"}},
+    {headers:{"Content-Type":"text/html-other"}}, {chunks:null},
+    {headers:{"Content-Type":"text/html","Content-Length":"2000001"}},
+    {chunks:[encode("<html>Sign in</html>")]},
+  ]) assert.deepEqual(await azure.fetchBalance(), invalid);
+});
+
+test("enforce the byte limit across chunks even when Content-Length is missing or understated", async t => {
+  const html = page(student);
+  const first = encode(html + "界");
+  const padding = new Uint8Array(2_000_000 - first.byteLength).fill(32);
+  const chunks = [first, padding];
+  const headers = {"Content-Type":"text/html"};
+  t.mock.method(globalThis, "fetch", async () => inlineResponse({chunks,headers}));
+  assert.deepEqual(await azure.fetchBalance(), await readAzureHtml(html));
+  chunks.push(encode(" "));
+  assert.deepEqual(await azure.fetchBalance(),invalid);
+  headers["Content-Length"] = "512";
+  assert.deepEqual(await azure.fetchBalance(),invalid);
+});
+
+test("HTTP errors and failed requests never return upstream text or stale data", async t => {
+  let status;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (!status) throw new Error("DO_NOT_EXPORT");
+    return inlineResponse({status});
+  });
+  for (status of [201,204,404,429,500,503,null]) {
+    assert.deepEqual(await azure.fetchBalance(),{status:"network_error"});
+  }
+});
+
+test("an interrupted stream cannot publish a valid-looking partial document", async t => {
+  const partial = inlineResponse();
+  let sent = false;
+  partial.body = new ReadableStream({
+    pull(controller) {
+      if (sent) controller.error(new Error("DO_NOT_EXPORT"));
+      else controller.enqueue(encode(page(student)));
+      sent = true;
+    },
+  });
+  t.mock.method(globalThis, "fetch", async () => partial);
+  assert.deepEqual(await azure.fetchBalance(), {status:"network_error"});
+});
