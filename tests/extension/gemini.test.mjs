@@ -14,9 +14,14 @@ const invalid = {status: "invalid_data"};
 const visible = {getClientRects: () => [{}]};
 
 function page({href = url, text = title, headings = header, models = [first], dialog = false,
-               checked = "true", duplicates = false, label = "Toggle view all models"} = {}) {
+               checked = "true", duplicates = false, label = "Toggle view all models", ref = null,
+               linkedLabel = null, hiddenLabel = false, external = false, duplicateSwitch = false} = {}) {
   let clicks = 0;
-  const toggle = {...visible, getAttribute: key => ({"aria-checked":checked,"aria-label":label})[key] ?? null,
+  const labelNode = linkedLabel === null ? null : {
+    innerText: linkedLabel, getClientRects: () => hiddenLabel ? [] : [{}],
+  };
+  const toggle = {...visible, getAttribute: key => ({"aria-checked":checked,"aria-label":label,
+    "aria-labelledby":ref,"role":"switch"})[key] ?? null,
     click() { clicks++; }};
   const table = {...visible, querySelectorAll(selector) {
     assert.match(selector, /^tr,/);
@@ -25,14 +30,14 @@ function page({href = url, text = title, headings = header, models = [first], di
       return values.map(innerText => ({innerText}));
     }}));
   }};
-  const main = {innerText: text, getAttribute: () => null, querySelectorAll(selector) {
+  const main = {contains: el => !external && el === labelNode, innerText: text, getAttribute: () => null, querySelectorAll(selector) {
     if (selector.startsWith("table,")) return duplicates ? [table,table] : [table];
     assert.match(selector, /switch/);
-    return [toggle];
+    return duplicateSwitch ? [toggle, toggle] : [toggle];
   }};
   const context = createContext({
     crypto:webcrypto, TextEncoder, expected, URL, location:new URL(href),
-    document:{querySelector: () => main, querySelectorAll(selector) {
+    document:{getElementById: id => id === "model-label" ? labelNode : null, querySelector: () => main, querySelectorAll(selector) {
       assert.match(selector, /dialog/);
       return dialog ? [visible] : [];
     }},
@@ -132,4 +137,20 @@ test("distinguish the AI Studio availability redirect without accepting quota fr
   assert.equal(view.clicks(), 0);
   assert.deepEqual(await page({href:"https://example.org" + path}).read(), invalid);
   assert.deepEqual(await page({href:"https://aistudio.google.com" + path + "-other"}).read(), invalid);
+});
+
+test("resolve the single visible model switch by its associated label", async () => {
+  const options = {checked:"false", label:null, ref:"model-label", linkedLabel:"所有模型"};
+  const view = page(options);
+  assert.deepEqual(await view.read(), {status:"pending"});
+  assert.equal(view.clicks(), 1);
+  view.expand();
+  assert.equal((await view.read()).status, "ok");
+  assert.equal((await page({...options, checked:"true", linkedLabel:"All models"}).read()).status, "ok");
+  for (const change of [{external:true}, {hiddenLabel:true}, {duplicateSwitch:true}, {label:"Apply"},
+    {ref:"missing"}, {ref:"model-label extra"}, {linkedLabel:"View all models in this group"}]) {
+    const unsafe = page({...options, ...change});
+    assert.deepEqual(await unsafe.read(true), {status:"invalid_data", stage:"switch"});
+    assert.equal(unsafe.clicks(), 0);
+  }
 });

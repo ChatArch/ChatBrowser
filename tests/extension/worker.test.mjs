@@ -616,3 +616,114 @@ test("a revised parser rechecks only incompatible data once, with no popup", asy
   await tick();
   assert.deepEqual(records,[gemini.id]);
 });
+
+function googleSchedule(t, sources, now, permitted = () => true) {
+  t.mock.method(Date, "now", now);
+  t.mock.method(globalThis, "setTimeout", fastPoll);
+  chrome.permissions = {contains:permitted};
+  const records = [];
+  storage.results = {};
+  storage.hostFailure = null;
+  t.mock.method(chrome.runtime, "sendNativeMessage", (_, msg) => {
+    if (msg.op === "settings") return {ok:true,sources:sources.map(({id}) => ({id,expected}))};
+    records.push(msg.id);
+    return {ok:true, ...failed(msg.status, now())};
+  });
+  return records;
+}
+
+test("only authorized free-tier quotas refresh hourly, even across restarts and missed alarms", async t => {
+  let now = morning;
+  let granted = true;
+  const records = googleSchedule(t, [azure, openai, gemini, ultra], () => now,
+    permission => permission !== gemini.permission || granted);
+  results = [{...ok,...row},ok,row,ok,ok,ok];
+  events.startup();
+  await tick();
+  assert.deepEqual(records,[azure.id,openai.id,gemini.id,ultra.id]);
+  const first = morning + 60 * minute;
+  assert.deepEqual(retry, {name:retryAlarm,when:first});
+  retry = undefined;
+  now = first-1;
+  events.startup();
+  await tick();
+  assert.equal(retry.when, first);
+  now = first;
+  results = [ok];
+  events.alarm({name:retryAlarm});
+  await tick();
+  events.alarm({name:retryAlarm});
+  await tick();
+  assert.deepEqual(records.slice(4),[gemini.id]);
+  now += 183 * minute;
+  results = [ok];
+  events.startup();
+  await tick();
+  assert.deepEqual(records.slice(4),[gemini.id,gemini.id]);
+  assert.equal(retry.when, now + 60 * minute);
+  const saved = storage.results[gemini.id];
+  granted = false;
+  now = retry.when;
+  events.alarm({name:retryAlarm});
+  await tick();
+  assert.equal(records.length,6);
+  assert.deepEqual(storage.results[gemini.id],saved);
+  assert.equal(retry,undefined);
+  assert.equal(scheduled.when,nextRun(now));
+});
+
+test("availability redirects and failed monthly benefits recover hourly without new rapid retries", async t => {
+  let now = morning;
+  const records = googleSchedule(t,[gemini,ultra], () => now);
+  for (const minutes of [5,30,90,150]) {
+    results = [...Array(4).fill({status:"availability_redirect"}), ...shell()];
+    events.alarm({name:retryAlarm});
+    await tick();
+    assert.equal(storage.results[gemini.id].status, "availability_redirect");
+    assert.equal(storage.results[ultra.id].status,"invalid_data");
+    assert.equal(retry.when,morning + minutes * minute);
+    now = retry.when;
+  }
+  results = [ok,ok];
+  events.alarm({name:retryAlarm});
+  await tick();
+  assert.deepEqual(records,Array(5).fill([gemini.id,ultra.id]).flat());
+  assert.equal(retry.when, now + 60 * minute);
+  now = retry.when;
+  results = Array(4).fill({status:"account_mismatch"});
+  events.alarm({name:retryAlarm});
+  await tick();
+  assert.equal(records.length,11);
+  assert.equal(records.at(-1),gemini.id);
+  assert.equal(retry,undefined);
+});
+
+test("daily wake supersedes hourly checks; authentication and project errors wait for it", () => {
+  for (const id of [gemini.id,ultra.id]) {
+    for (const status of ["auth_required","account_mismatch","not_free","permission_required","wrong_profile"]) {
+      assert.equal(due({...failed(status,morning),retries:2},morning+4*60*minute,id),false);
+    }
+    const late = {...failed("network_error",morning-40*minute),retries:2};
+    assert.equal(due(late,morning-1,id),false);
+    assert.equal(due(late,morning,id),true);
+  }
+  const early = failed("ok",morning-30*minute);
+  assert.equal(due(early,morning-1,gemini.id),false);
+  assert.equal(due(early,morning,gemini.id),true);
+});
+
+test("a reader upgrade refreshes both invalid Google pages once and keeps the next hourly wake", async t => {
+  const records = googleSchedule(t,[gemini,ultra], () => morning);
+  for (const source of [gemini,ultra]) {
+    storage.results[source.id] = {...failed("invalid_data",morning), stage:"read",
+      readerRevision: source.readerRevision-1, retries:2};
+  }
+  results = [ok,ok];
+  events.install();
+  await tick();
+  events.startup();
+  await tick();
+  assert.deepEqual(records,[gemini.id,ultra.id]);
+  assert.ok(records.every(id => storage.results[id].status === "ok"));
+  assert.equal(retry.when,morning + 60 * minute);
+});

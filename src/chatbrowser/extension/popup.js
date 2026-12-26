@@ -1,4 +1,4 @@
-import { alarm, timestamp } from "./schedule.js";
+import { alarm, hourlyTime, timestamp } from "./schedule.js";
 import { providers, canRead } from "./providers.js";
 
 const labels = new Map([
@@ -75,13 +75,13 @@ function cardFor(source) {
 
 async function render() {
   const scheduled = await chrome.alarms.get(alarm);
-  const next = document.querySelector("#next");
-  next.textContent = scheduled?.periodInMinutes === 1440
+  let plan = scheduled?.periodInMinutes === 1440
     ? "每日采集 · 下次 " + timestamp(scheduled.scheduledTime) + " 北京时间"
     : "每日计划未运行，请刷新任一来源恢复";
   const {results = {}, enabled = [], error, hostFailure} =
     await chrome.storage.local.get(["results", "enabled", "error", "hostFailure"]);
   const wrongProfile = error === "wrong_profile";
+  const now = Date.now();
   announce(wrongProfile ? "当前 Chrome 个人资料未配对，请切换到已配对的个人资料。" :
     error ? "无法连接本机 ChatBrowser，暂时无法同步。" + retryNote(hostFailure) : "");
   const active = providers.filter(source => enabled.includes(source.id));
@@ -109,7 +109,16 @@ async function render() {
     const text = status === "permission" ? source.permissionHint :
       status === "invalid_data" ? source.invalidHint ?? defaultHint : defaultHint;
     const phase = state === "warn" && status !== "permission" ? phases.get(result.stage) : null;
-    const retry = state === "warn" && status !== "permission" ? retryNote(result) : "";
+    const when = !error && status !== "permission" ? hourlyTime(result, now, source.id) : null;
+    let retry = state === "warn" && status !== "permission" ? retryNote(result) : "";
+    if (when !== null && state === "warn") {
+      retry = "每小时补采，" + (when <= now ? "等待本次更新。" : "预计下次 " + timestamp(when) + " 北京时间。");
+    }
+    if (source.id === "gemini-api-free" && status === "ok" && !error && scheduled?.periodInMinutes === 1440) {
+      const planned = when ?? scheduled.scheduledTime;
+      plan += "。Gemini API 每小时更新，" +
+        (planned <= now ? "等待本次更新。" : "预计下次 " + timestamp(planned) + "。");
+    }
     const hint = [text, phase ? "失败步骤为“" + phase + "”。" : "", retry].filter(Boolean).join(" ");
     card.dataset.state = state;
     card.querySelector(".badge").textContent = label;
@@ -123,6 +132,7 @@ async function render() {
     card.querySelector("button span").textContent = action;
     card.querySelector("button").setAttribute("aria-label", action + " " + source.title);
   }
+  document.querySelector("#next").textContent = plan;
 }
 
 function update() {
