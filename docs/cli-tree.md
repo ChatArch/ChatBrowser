@@ -114,16 +114,16 @@ chatbrowser collector status --output json
 
 已配对的 Chrome 仍在运行但没有普通窗口时，扩展会临时打开最小化窗口。采集结束后只清理未被接管的占位页。解析器升级后会自动重新检查该来源之前无法识别的页面。
 
-临时故障会在首次失败后的第 5、30 分钟只补采该来源，每个采集周期最多两次。重启时合并已错过的补采。扩展会提示失败步骤和预计补采时间。登录失效、账号不匹配或未授权时需要人工处理。
+临时故障会在首次失败后第 5、30 分钟补采该来源。每天 09:00（北京时间）重置这两次短间隔重试的次数。重启时合并已错过的补采。扩展会提示失败步骤和预计补采时间。登录失效、账号不匹配或未授权时需要人工处理。
 
-扩展首次安装时采集一次，之后每天北京时间 09:00 运行，Chrome 启动时补采错过的最近一次。Azure 只接受 Microsoft Sponsorships 显示的唯一学生订阅。OpenAI 在读取 Credit grants 前后均核对 API 项目，只接受唯一一笔面额为 100 或 200 美元的有效赠金，不以月费推断余额。来源不明确时提示检查，保留上次有效余额及最近 90 个数据日期。连续 36 小时未成功时 Glance 提示检查。
+扩展首次安装时采集一次，之后每天北京时间 09:00 运行，Chrome 启动时补采错过的最近一次。已授权的 Gemini API 免费额度还会每小时更新。若两次补采仍失败，Gemini 免费额度和 Google AI Ultra 开发者赠金每小时检查一次，后者在成功后恢复每日更新。Azure 只接受 Microsoft Sponsorships 显示的唯一学生订阅。OpenAI 在读取 Credit grants 前后均核对 API 项目，只接受唯一一笔面额为 100 或 200 美元的有效赠金，不以月费推断余额。来源不明确时提示检查，保留上次有效余额及最近 90 个数据日期。连续 36 小时未成功时 Glance 提示检查。
 
 Gemini 使用 [Google AI Studio 速率限制页](https://aistudio.google.com/rate-limit?timeRange=last-1-day) 地址中的项目 ID 绑定。保持选中该免费项目，在扩展弹窗点击「授权并刷新」，单独允许访问 `aistudio.google.com`。扩展核对项目 ID 的 SHA-256 摘要、免费层级和过去 1 天的时间范围，只展开模型列表。采集不需要 API 密钥，不发送生成请求，也不会切换项目或更改结算。未授权或已撤回授权时，定时任务跳过 AI Studio，保留上次观测结果，工具栏图标仍反映其他来源的状态。通过弹窗授权后立即刷新。
 
-私有快照 `glance/private/gemini-api-free/free.browser.json` 记录各模型过去 1 天的 RPM、TPM、RPD 峰值和限额。横线表示缺少该项数据，和「无限制」分开保存。排除工具及无免费额度的模型。峰值不能用于推算当前剩余额度。临时采集失败时保留上次有效数据。若 AI Studio 跳转至地区可用性说明页，扩展会提示访问受限，保留历史读数并在下个每日周期重试。项目不符（`account_mismatch`）或无法确认免费层级（`not_free`）时清空额度和上次成功时间。
+私有快照 `glance/private/gemini-api-free/free.browser.json` 记录各模型过去 1 天的 RPM、TPM、RPD 峰值和限额。横线表示缺少该项数据，和「无限制」分开保存。排除工具及无免费额度的模型。峰值不能用于推算当前剩余额度。临时采集失败时保留上次有效数据。若 AI Studio 跳转至地区可用性说明页，扩展会提示访问受限，保留带日期的历史读数并按临时故障的节奏重试。项目不符（`account_mismatch`）或无法确认免费层级（`not_free`）时清空额度和上次成功时间。
 
 Google AI Ultra 的 `collector bind gemini-ultra-credit --apply` 只接收登录邮箱去掉首尾空白、转小写后的 SHA-256 摘要，格式为 64 位小写十六进制，拒绝邮箱明文。弹窗单独请求 `me.developers.google.com` 权限。跳过或撤回授权只暂停此来源，不影响 AI Studio。
 
-扩展只读核对 [Google Developer Program 权益页](https://me.developers.google.com/benefits) 的账号按钮和当月 40 美元赠金卡，目前支持中文布局，不点击、不选择结算账号、不应用赠金。私有文件 `glance/private/gemini-ultra-credit/ultra.browser.json` 记录赠金月份、面额、到期日、应用状态和是否有可用结算账号。该文件不含可用余额、邮箱或结算账号编号。账号不符、过期、跨月或表单无法核实时清空旧赠金。临时连接失败时保留当月有效观测并标记失败。
+扩展只读核对 [Google Developer Program 权益页](https://me.developers.google.com/benefits) 的账号按钮和当月 40 美元赠金卡，支持中文布局及中英混合的未开通结算提示。即使页面提供创建结算账号的按钮，扩展也不会点击、选择账号或应用赠金。私有文件 `glance/private/gemini-ultra-credit/ultra.browser.json` 记录赠金月份、面额、到期日、应用状态和是否有可用结算账号。该文件不含可用余额、邮箱或结算账号编号。账号不符、过期、跨月或表单无法核实时清空旧赠金。临时连接失败时保留当月有效观测并标记失败。
 
 运行根目录默认为 `~/.chatarch`，可用 `CHATARCH_HOME` 指定。扩展、本机接收端和绑定摘要放在 `chatbrowser/collector`，Chrome 的 Native Messaging 注册文件只允许指定扩展 ID。本机将私有结果写入 `glance/private/azure-student-credit/students.browser.json` 和 `glance/private/openai-api-credit/pro.browser.json`。登录凭据与页面原文留在 Chrome。

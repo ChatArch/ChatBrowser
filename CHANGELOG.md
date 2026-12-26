@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 - 2026-12-26
+
+- Extension 0.2.9 reads the AI Studio model switch through its visible associated label and recognizes the Google Developer Program billing setup notice without activating it.
+- Refresh authorized Gemini API limits hourly. Retry interrupted Google readings with bounded backoff and show the next scheduled check in the popup.
+
 ## 0.2.2 - 2026-12-26
 
 - Verify a single active $100 or $200 OpenAI grant against its own face value in the extension and native host.
