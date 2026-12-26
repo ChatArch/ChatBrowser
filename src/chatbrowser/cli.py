@@ -410,3 +410,23 @@ def gemini_web_status(output):
         _emit(gemini_web.status(installer.home()), output=output)
     except (OSError, ValueError, TypeError, RecursionError):
         raise click.ClickException("Cannot read Gemini collector state.") from None
+
+
+@collector_group.command(name="wake")
+@click.option("--credits-profile", help="Existing Chrome directory for the original collector.")
+@click.option("--gemini-profile", help="Existing Chrome directory for the Gemini web collector.")
+@click.option("--apply", is_flag=True, help="Request profile startup when receipts are due.")
+@click.option("--output", default="text", show_default=True, type=OUTPUT_CHOICES)
+def collector_wake(credits_profile, gemini_profile, apply, output):
+    """Check due receipts and optionally wake paired macOS Chrome profiles."""
+    import sys
+    if sys.platform != "darwin":
+        raise click.ClickException("Profile wake is supported on macOS only.")
+    from .macos_wake import wake
+    try:
+        result = wake(credits=credits_profile, gemini=gemini_profile, apply=apply)
+    except (OSError, TypeError, ValueError, RecursionError):
+        raise click.ClickException("Check the collector state and existing, distinct Chrome directory names.") from None
+    _emit(result, output=output)
+    if any(r["action"] in ("launch_failed", "invalid_state") for r in result["collectors"]):
+        raise click.exceptions.Exit(1)

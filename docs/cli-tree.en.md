@@ -146,3 +146,14 @@ Replace google-ai-team with the named Glance source ID. Pipe only the 64 lowerca
 After successful pairing, set `account_sha256` to the same digest and `auto_update` to true in the private plan at `glance/private/google-ai/<id>.json` for ChatGlance 0.5.10 or newer. The native host writes the adjacent `<id>.browser.json` atomically with only a source and account check, status, timestamps, five-hour and weekly usage. Failures and account mismatches hide old readings. Local pairing state lives in `$CHATARCH_HOME/chatbrowser/gemini-web/`.
 
 Keep this Chrome profile loaded and signed in. The collector checks every 30 minutes, catches up on startup and checks about a minute after earlier resets. Temporary failures retry after 5 minutes and again 15 minutes later. Use the popup to see the next scheduled check or refresh on demand. No model requests are made.
+
+## Wake paired profiles on macOS
+
+Chrome can suspend a profile after its last window closes. Check the final directory name of each paired profile on Chrome’s version page. Replace the examples with your actual directories. Either option can be used alone.
+
+```text
+chatbrowser collector wake --credits-profile "Profile 2" --gemini-profile "Profile 3"
+chatbrowser collector wake --credits-profile "Profile 2" --gemini-profile "Profile 3" --apply --output json
+```
+
+Preview is the default. A LaunchAgent in the logged-in user session can run the --apply command once a minute with an absolute executable path and the same CHATARCH_HOME. Only paired, bound sources past their schedule and a 30-second grace period can request Chrome startup. This can start Chrome even if you quit it. The command passes no URL or debugging port and never copies a session. Chrome retains sign-in state and the collector owns its temporary windows. A requested result means a launch request was sent. Verify a fresh success timestamp using the corresponding status command. If no receipt arrives, the next request waits ten minutes, then backs off to hourly. This requires an awake Mac, a logged-in desktop session, an enabled collector and valid site sign-ins.

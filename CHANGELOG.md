@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5 - 2026-12-26
+
+- Add an opt-in macOS wake command for paired Chrome collectors. Request an existing profile only when local observation times are overdue. Throttle missed wake requests separately from successful collections.
+
 ## 0.2.4 - 2026-12-26
 
 - Add a dedicated Gemini usage collector for a second Chrome profile, with independent pairing, account checks and 30-minute updates. The original collector keeps its existing permissions.
