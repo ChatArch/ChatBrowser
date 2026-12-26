@@ -4,6 +4,7 @@ export const azure = {
   title: "Azure for Students",
   url: "https://www.microsoftazuresponsorships.com/Balance",
   readHtml: readAzureHtml,
+  fetchBalance: fetchAzureBalance,
   read: async function () {
     const pending = {status: "pending"};
     const invalid = {status: "invalid_data"};
@@ -140,4 +141,38 @@ export async function readAzureHtml(html) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(reading.id));
   const identity = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
   return {status: "ok", identity, balance: reading.balance};
+}
+
+// Fixed origin only. The browser applies its own credential policy. Never
+// follow SSO or load any scripts, images or other subresources from the page.
+async function fetchAzureBalance(signal) {
+  const limit = 2_000_000;
+  const invalid = {status:"invalid_data"};
+  let reader;
+  try {
+    const response = await fetch(azure.url, {
+      credentials:"include", cache:"no-store", redirect:"manual", referrerPolicy:"no-referrer", signal,
+    });
+    if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403 ||
+        (response.status >= 300 && response.status < 400)) return {status:"auth_required"};
+    if (response.status !== 200) return {status:"network_error"};
+    if (response.url !== azure.url || response.redirected || !response.body ||
+        !/^text\/html(?:\s*;|$)/i.test(response.headers.get("content-type") || "") ||
+        Number(response.headers.get("content-length")) > limit) return invalid;
+    reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let bytes = 0, text = "";
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) return invalid;
+      text += decoder.decode(value, {stream:true});
+    }
+    return await azure.readHtml(text + decoder.decode());
+  } catch {
+    return {status:"network_error"};
+  } finally {
+    reader?.cancel().catch(() => {});
+  }
 }
