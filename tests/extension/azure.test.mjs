@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 
 // Load the exact MV3 module independently of Node's default .js module type.
 const source = await readFile(new URL("../../src/chatbrowser/extension/azure.js", import.meta.url));
-const { azure } = await import("data:text/javascript;base64," + source.toString("base64"));
+const { azure, readAzureHtml } = await import("data:text/javascript;base64," + source.toString("base64"));
 const id = "ABCD0123-0000-4444-8000-000000000001";
 const report = `SPONSORED
  Active - Offer expiring in 230 days
@@ -104,4 +104,72 @@ test("inconsistent data, malformed amounts and impossible dates stay private", a
     ["30 Sep", "31 Sep"], ["30 Sep", "30 Bad"], ["2/12/2025", "10/15/2025"]]) {
     assert.deepEqual(await read(report.replace(...change)), {status: "invalid_data"});
   }
+});
+
+// Synthetic inline data only. No live account or copied page contents.
+const subscription = {
+  Name:"Azure for Students", OfferName:"Student Credit Offer", OfferId:"MS-AZR-0170P",
+  Guid:id, Status:null,
+};
+const student = {
+  IsActive:true, ShouldShowBalance:true, ActiveSubscriptionCount:1,
+  MonetaryCap:80, ToDateRegistrationTotalPrice:15.80, RemainingBalance:64.20,
+  EndDate:"2025-09-30T23:59:59",
+  ProgressSnapshotEffectiveDate:"2025-02-12T23:55:07.1234567Z",
+  ProgressSnapshotEffectiveDateString:"12 Feb 2025",
+  SubscriptionNameGuidToDatePrice:[subscription],
+};
+const script = source => '<script type="text/javascript">' + source + '</script>';
+const assign = model => "var modelData = " + JSON.stringify(model) + ";";
+const page = (...models) => script(models.map(assign).join("\n"));
+const invalid = {status:"invalid_data"};
+
+test("Azure inline reader matches the isolated reader without running any page code", async () => {
+  assert.equal(azure.readHtml, readAzureHtml);
+  const expected = await read(report);
+  const model = {...student, PrivateField:"DO_NOT_EXPORT"};
+  const repeated = {...model, SubscriptionNameGuidToDatePrice:[{...subscription, Guid:id.toLowerCase()}]};
+  const html = script("throw Error('must not run');\n" + assign(model) + "\n" + assign(repeated));
+  assert.deepEqual(await readAzureHtml(html), expected);
+  assert.deepEqual(await readAzureHtml(page(model)), expected);
+  const byOffer = {...subscription, Name:"Other", OfferName:"Azure for Students"};
+  assert.deepEqual(await readAzureHtml(page({...model,SubscriptionNameGuidToDatePrice:[byOffer]})),expected);
+  assert.doesNotMatch(readAzureHtml.toString(), /\beval\b|new Function|document\.|\bfetch\(/);
+});
+
+test("Azure inline reader requires a valid active student subscription and an unambiguous assignment", async () => {
+  for (const html of [null, "", "<form>Sign in</form>", report, assign(student),
+    "<!--" + page(student) + "-->", script("// " + assign(student)),
+    "<script type='text/template'>" + assign(student) + "</script>",
+    "<script src='unrelated.js'>" + assign(student) + "</script>",
+    script("var modelData = {};"), script("var modelData = {notJSON:true};"),
+    script("var modelData = " + JSON.stringify(student) + " || {};"),
+    script(assign(student) + " var modelData = null;"), page(student) + page({}),
+    page(student, {...student,ToDateRegistrationTotalPrice:80,RemainingBalance:0}),
+    page(student, {...student,SubscriptionNameGuidToDatePrice:[{...subscription,Guid:id.replace("ABCD","ABCA")}]}),
+  ]) assert.deepEqual(await readAzureHtml(html),invalid);
+  for (const change of [{IsActive:false},{IsActive:1},{ShouldShowBalance:false},{ShouldShowBalance:undefined},
+    {ActiveSubscriptionCount:0},{ActiveSubscriptionCount:2},{ActiveSubscriptionCount:"1"},
+    {SubscriptionNameGuidToDatePrice:[]},{SubscriptionNameGuidToDatePrice:[null]},
+    {SubscriptionNameGuidToDatePrice:[subscription,subscription]},
+  ]) assert.deepEqual(await readAzureHtml(page({...student,...change})),invalid);
+  for (const change of [{Guid:"malformed"},{OfferId:"Other"},{Status:"Inactive"},{Name:"Other"}]) {
+    assert.deepEqual(await readAzureHtml(page({...student,SubscriptionNameGuidToDatePrice:[{...subscription,...change}]})),invalid);
+  }
+});
+
+test("Azure inline reader enforces exact USD cents and matching official calendar dates", async () => {
+  for (const change of [{MonetaryCap:81},{MonetaryCap:0,RemainingBalance:0,ToDateRegistrationTotalPrice:0},
+    {RemainingBalance:-1, ToDateRegistrationTotalPrice:81},{RemainingBalance:"64.20"},
+    {RemainingBalance:64.201,ToDateRegistrationTotalPrice:15.799},{RemainingBalance:null},
+    {EndDate:"2025-09-31T23:59:59"},{EndDate:"2025-01-01T23:59:59"},
+    {ProgressSnapshotEffectiveDate:"2025-02-12T25:00:00Z"},{ProgressSnapshotEffectiveDateString:"13 Feb 2025"},
+    {ProgressSnapshotEffectiveDate:"2025-02-29T00:00:00Z",ProgressSnapshotEffectiveDateString:"29 Feb 2025"},
+    {ProgressSnapshotEffectiveDate:"2099-01-01T00:00:00Z",ProgressSnapshotEffectiveDateString:"1 Jan 2099",
+      EndDate:"2099-01-02T23:59:59"},
+  ]) assert.deepEqual(await readAzureHtml(page({...student,...change})),invalid);
+  const exhausted = await readAzureHtml(page({...student,MonetaryCap:100,RemainingBalance:0,ToDateRegistrationTotalPrice:100}));
+  assert.deepEqual(exhausted.balance,{total_usd:"100.00",remaining_usd:"0.00",observed_on:"2025-02-12",expires_on:"2025-09-30"});
+  const result = await readAzureHtml(page({...student,MonetaryCap:0.30,RemainingBalance:0.10,ToDateRegistrationTotalPrice:0.20}));
+  assert.deepEqual(result.balance,{total_usd:"0.30",remaining_usd:"0.10",observed_on:"2025-02-12",expires_on:"2025-09-30"});
 });
