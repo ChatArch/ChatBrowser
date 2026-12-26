@@ -1,6 +1,6 @@
 import { collectionWindow, recoverWindow } from "./window.js";
 import { providers, canRead } from "./providers.js";
-import { alarm, due, nextRun, retryAlarm, retryTime, windowStart, withRetry } from "./schedule.js";
+import { alarm, due, hourlyTime, nextRun, retryAlarm, retryTime, windowStart, withRetry } from "./schedule.js";
 
 const host = "org.chatarch.chatbrowser.credits";
 const recoveryAlarm = "chatbrowser-recover";
@@ -127,11 +127,12 @@ async function badge(error, results, enabled) {
   await chrome.action.setTitle({title: "ChatBrowser · " + title});
 }
 
-// A single one-shot alarm covers the earliest retry among permitted sources.
+// One wake covers the earliest hourly reading or retry among permitted sources.
 // Each wake checks persisted timestamps; an obsolete alarm cannot repeat a success.
 async function armRetry(states, catchUp = false) {
   const now = Date.now();
-  const times = states.map(state => retryTime(state, now)).filter(when => when !== null);
+  const times = states.map(state => retryTime(state, now) ?? hourlyTime(state, now, state.id))
+    .filter(when => when !== null);
   if (catchUp) times.push(now + 30000);
   if (times.length) await chrome.alarms.create(retryAlarm, {when: Math.max(now, Math.min(...times))});
   else await chrome.alarms.clear(retryAlarm);
@@ -182,7 +183,7 @@ async function sync(only) {
     // revision. Never revisit successes, identity failures or revoked access.
     const revised = previous?.status === "invalid_data" &&
       source.readerRevision > (previous.readerRevision ?? 0) && previous.stage !== "record";
-    if (target ? target !== id : !revised && !due(previous, Date.now())) continue;
+    if (target ? target !== id : !revised && !due(previous, Date.now(), id)) continue;
     const prior = !only && target ? hostFailure : revised ? null : previous;
     const now = Date.now();
     const provisional = withRetry(prior, {
@@ -219,7 +220,7 @@ async function sync(only) {
     await storage.set({results});
     if (status !== "ok") await badge(null, results, [...monitored]);
   }
-  const states = [...monitored].map(id => results[id]);
+  const states = [...monitored].map(id => ({...results[id], id}));
   if (states.some(state => state?.status === "host_error")) await storage.set({error: "host_error"});
   // A manual sync can replace an overdue 09:00 alarm before Chrome delivers it.
   // Give untouched providers a single wake; due() still gates every collection.

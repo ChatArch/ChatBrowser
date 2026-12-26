@@ -81,3 +81,39 @@ test("AI Studio permission is requested only by its own popup button, with actio
   assert.equal(free.querySelector("button").disabled,false);
   assert.equal(student.querySelector("button").disabled,false);
 });
+
+test("popup distinguishes hourly AI Studio updates, daily grants, retries, and revoked access", async t => {
+  const now = Date.parse("2026-10-02T09:45:00Z");
+  t.mock.method(Date,"now",()=>now);
+  let update, grant = true;
+  const cards = [], success = {status:"ok", attempted_at:new Date(now).toISOString()};
+  const results = {[gemini.id]:success,[ultra.id]:success};
+  globalThis.document = element();
+  document.querySelector("main").append = card => cards.push(card);
+  document.querySelector("#source").content = {firstElementChild:{cloneNode:element}};
+  globalThis.chrome = {
+    alarms:{get:() => ({periodInMinutes:1440, scheduledTime:Date.parse("2026-10-03T01:00:00Z")})},
+    storage:{
+      onChanged:{addListener:fn => {update = fn;}},
+      local:{get:() => ({enabled:[gemini.id,ultra.id],results})},
+    },
+    permissions:{contains:()=>grant},
+  };
+  await import("../../src/chatbrowser/extension/popup.js?hourly");
+  await tick();
+  const next = document.querySelector("#next");
+  assert.match(next.textContent,/每日采集.*09:00.*Gemini API 每小时.*18:45/);
+  const [free,developer] = cards;
+  assert.equal(developer.querySelector(".hint").hidden,true);
+  results[gemini.id] = {...success,status:"availability_redirect",retries:2};
+  results[ultra.id] = {...success,status:"timeout",retries:2};
+  update({results:{}}, "local");
+  await tick();
+  assert.match(free.querySelector(".hint").textContent,/地区可用性.*每小时补采.*18:45/);
+  assert.match(developer.querySelector(".hint").textContent,/每小时补采.*18:45/);
+  grant = false;
+  update({results:{}}, "local");
+  await tick();
+  assert.doesNotMatch(next.textContent,/每小时/);
+  for (const card of cards) assert.doesNotMatch(card.querySelector(".hint").textContent,/补采/);
+});

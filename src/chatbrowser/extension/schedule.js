@@ -1,11 +1,12 @@
 export const alarm = "chatbrowser-daily";
 export const retryAlarm = "chatbrowser-retry";
 // Shanghai 09:00 is 01:00 UTC. An overdue wake-up needs only the latest run.
-const DAY = 86400000;
+const HOUR = 3600000;
+const DAY = 24 * HOUR;
 const RETRY_DELAYS = [5 * 60000, 30 * 60000];
-const transient = new Set(["timeout", "network_error", "browser_error", "invalid_data", "host_error"]);
+const transient = new Set(["timeout", "network_error", "browser_error", "invalid_data", "availability_redirect", "host_error"]);
 export function windowStart(now) {
-  return Math.floor((now - 3600000) / DAY) * DAY + 3600000;
+  return Math.floor((now - HOUR) / DAY) * DAY + HOUR;
 }
 export function nextRun(now) {
   return windowStart(now) + DAY;
@@ -19,9 +20,20 @@ export function retryTime(last, now) {
   const when = last.retry_at ?? attempt + RETRY_DELAYS[0];
   return when < nextRun(now) ? when : null;
 }
-export function due(last, now) {
+
+// Keep one hourly cycle for free-tier readings. A monthly benefit returns to
+// daily collection on success. Never reset the short retry budget each hour.
+export function hourlyTime(last, now, id) {
+  const quota = id === "gemini-api-free";
+  const recover = (quota || id === "gemini-ultra-credit") &&
+    transient.has(last?.status) && last.retries >= RETRY_DELAYS.length;
+  if (!recover && !(quota && last?.status === "ok")) return null;
+  const attempt = Date.parse(last.attempted_at);
+  return attempt >= windowStart(now) && attempt + HOUR < nextRun(now) ? attempt + HOUR : null;
+}
+export function due(last, now, id) {
   if (!last || last.status === "running" || !(Date.parse(last.attempted_at) >= windowStart(now))) return true;
-  const when = retryTime(last, now);
+  const when = retryTime(last, now) ?? hourlyTime(last, now, id);
   return when !== null && when <= now;
 }
 
