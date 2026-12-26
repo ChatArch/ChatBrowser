@@ -21,9 +21,9 @@ const node = (label,disabled) => ({
 
 async function observe({href=ultra.url,accounts=[account],otherAccounts=accounts,month="十二月 '26",
   headline=title,expiry=date,status=missing,disabled=true,combo=true,checkbox=true,button=true,
-  duplicate=false,identity=expected}={}) {
+  duplicate=false,identity=expected,action="应用"}={}) {
   const text = [month,headline,"Start building in AI Studio and Agent Platform or any Google Cloud product.",
-    "53",expiry,"结算账号",status,checkbox?"始终使用此结算账号":"",button?"应用":""].join("\n");
+    "53",expiry,"结算账号",status,checkbox?"始终使用此结算账号":"",button?action:""].join("\n");
   let accountRead = false;
   const body = {
     ...visible, innerText:text+"\n"+email, getAttribute:()=>null,
@@ -44,7 +44,7 @@ async function observe({href=ultra.url,accounts=[account],otherAccounts=accounts
       if (selector.startsWith("select")) return combo?[node("结算账号",disabled)]:[];
       if (selector.startsWith("input")) return checkbox?[node("始终使用此结算账号",disabled)]:[];
       assert.match(selector,/button/);
-      return button?[node("应用",disabled)]:[];
+      return button?[node(action,disabled)]:[];
     },
   };
   const context = {
@@ -91,4 +91,16 @@ test("require one matching current-month card and a real expiration date",async(
     {headline:title.replace("40","400")},{headline:title.replace("40","4")},{expiry:""},
     {expiry:date+"\n"+date},{expiry:"到期时间：2027年2月29日"},{expiry:"到期时间：2026年12月14日"},
   ]) assert.deepEqual(await observe(options),invalid);
+});
+
+test("recognize the billing-setup offer only with an explicit notice and matching controls", async () => {
+  const notice = "No Billing Account";
+  const instruction = "To activate and claim your credit, first set up a Google Cloud billing account.";
+  const status = notice + "\n" + instruction;
+  const options = {status,combo:false,checkbox:false,disabled:false,action:"Create and Apply"};
+  assert.deepEqual(await observe(options),{status:"ok",identity:expected,grant});
+  for (const change of [{status:notice},{status:instruction},{status:status+"\n已应用"},
+    {button:false},{action:"Apply"},{checkbox:true},{combo:true},{duplicate:true},{month:"十一月 '26"}]) {
+    assert.deepEqual(await observe({...options,...change}),invalid);
+  }
 });

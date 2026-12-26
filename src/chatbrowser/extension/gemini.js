@@ -1,7 +1,7 @@
 // Chrome serializes read() into an isolated world. No project ID leaves it.
 export const gemini = {
   id: "gemini-api-free",
-  readerRevision: 4,
+  readerRevision: 5,
   title: "Gemini API · 免费额度",
   url: "https://aistudio.google.com/rate-limit?timeRange=last-1-day",
   permission: {origins: ["https://aistudio.google.com/*"]},
@@ -94,15 +94,29 @@ export const gemini = {
 
     // Only operate the known view switch. Never accept a dialog, switch
     // projects, open charts, change billing or navigate to the keys page.
-    const controls = [...main.querySelectorAll('button[aria-label], input[type="checkbox"][aria-label], [role="switch"][aria-label]')]
-      .filter(el => visible(el) && /^(?:Toggle view all models|切换显示所有模型|显示所有模型|所有模型)$/i.test(el.getAttribute("aria-label")));
+    const allModels = /^(?:Toggle view all models|(?:Show )?All models|切换显示所有模型|显示所有模型|所有模型)$/i;
+    function knownSwitch(el) {
+      if (!visible(el)) return false;
+      const direct = el.getAttribute("aria-label")?.trim();
+      const ref = el.getAttribute("aria-labelledby")?.trim();
+      if (!ref) return Boolean(direct && allModels.test(direct));
+      // Material switches may use a separate label. Never infer an action
+      // from nearby text or the group-specific expansion buttons.
+      if (el.getAttribute("role") !== "switch" || /\s/.test(ref)) return false;
+      const label = document.getElementById(ref);
+      return label && main.contains(label) && visible(label) && allModels.test(clean(label))
+        && (!direct || allModels.test(direct));
+    }
+    const controls = [...main.querySelectorAll(
+      'button[aria-label], input[type="checkbox"][aria-label], [role="switch"][aria-label], [role="switch"][aria-labelledby]'
+    )].filter(knownSwitch);
     if (controls.length !== 1) return invalid("switch");
     const toggle = controls[0];
     const state = toggle.getAttribute("aria-checked") ?? toggle.getAttribute("aria-pressed")
       ?? toggle.getAttribute("aria-expanded") ?? String(toggle.checked);
     if (state === "false") {
       if ([...document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]')].some(visible)) return invalid("modal");
-      if (!globalThis.chatbrowserExpanding && !toggle.disabled) {
+      if (!globalThis.chatbrowserExpanding && !toggle.disabled && toggle.getAttribute("aria-disabled") !== "true") {
         globalThis.chatbrowserExpanding = true;
         toggle.click();
       }

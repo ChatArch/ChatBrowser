@@ -2,6 +2,7 @@
 // label or any billing details, even on errors.
 export const ultra = {
   id: "gemini-ultra-credit",
+  readerRevision: 1,
   title: "Google AI Ultra · 开发者赠金",
   site: "Google Developer Program",
   link: "官方权益",
@@ -42,6 +43,8 @@ export const ultra = {
     const monthLabel = /(十一|十二|十|[一二三四五六七八九])月\s*['’](\d{2})\b/g;
     const expiration = /到期时间\s*[:：]\s*(20\d\d)年\s*(\d{1,2})月\s*(\d{1,2})日/g;
     const unavailable = /没有可用的结算账号/;
+    const noBilling = /^\s*No Billing Account\s*$/im;
+    const setup = /To activate and claim your credit,\s*first set up a Google Cloud billing account\./i;
     const statusText = /(?:^|\n)\s*(?:状态\s*[:：]\s*)?(已应用|未应用)\s*(?=\n|$)/g;
     const titles = [...body.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"], mat-card-title, div, p, strong, span')]
       .filter(el => el.textContent.length < 160 && title.test(el.textContent) && visible(el));
@@ -56,7 +59,7 @@ export const ultra = {
       const expiries = [...text.matchAll(expiration)];
       const statuses = [...text.matchAll(statusText)];
       if (months.length > 1 || expiries.length > 1 || statuses.length > 1) return invalid;
-      if (!months.length || !expiries.length || (!unavailable.test(text) && !statuses.length)) continue;
+      if (!months.length || !expiries.length || (!unavailable.test(text) && !noBilling.test(text) && !statuses.length)) continue;
       if (months[0].index > text.search(title) || expiries[0].index < text.search(title)) return invalid;
 
       const names = "一 二 三 四 五 六 七 八 九 十 十一 十二".split(" ");
@@ -71,10 +74,19 @@ export const ultra = {
       const disabled = el => el.disabled === true || el.getAttribute("aria-disabled") === "true";
       const selects = controls('select, [role="combobox"]');
       const checks = controls('input[type="checkbox"], [role="checkbox"]');
-      const buttons = controls('button, [role="button"]').filter(el => /^(?:应用|Apply)$/i.test(normalize(el.innerText) || label(el)));
+      const actions = controls('button, [role="button"]').map(el => ({
+        el, name: normalize(el.innerText) || label(el),
+      }));
+      const buttons = actions.filter(a => /^(?:应用|Apply)$/i.test(a.name)).map(a => a.el);
+      const create = actions.filter(a => /^Create and Apply$/i.test(a.name));
       const applied = statuses[0]?.[1] === "已应用";
-      const billing_available = !unavailable.test(text);
-      if (!billing_available) {
+      const billing_available = !unavailable.test(text) && !noBilling.test(text);
+      if (noBilling.test(text) || create.length) {
+        // The new card can offer billing setup. Observe the explicit notice
+        // and instruction together without activating the button.
+        if (!noBilling.test(text) || !setup.test(text) || unavailable.test(text) || statuses.length
+            || selects.length || checks.length || buttons.length || create.length !== 1) return invalid;
+      } else if (!billing_available) {
         if (applied || selects.length !== 1 || !disabled(selects[0])
             || checks.length !== 1 || !disabled(checks[0]) || !/始终使用此结算账号/.test(text)
             || buttons.length !== 1 || !disabled(buttons[0])) return invalid;
