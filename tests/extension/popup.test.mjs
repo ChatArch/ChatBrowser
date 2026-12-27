@@ -85,7 +85,7 @@ test("AI Studio permission is requested only by its own popup button, with actio
 test("popup distinguishes hourly AI Studio updates, daily grants, retries, and revoked access", async t => {
   const now = Date.parse("2026-10-02T09:45:00Z");
   t.mock.method(Date,"now",()=>now);
-  let update, grant = true;
+  let update, grant = true, waitingForWindow = [];
   const cards = [], success = {status:"ok", attempted_at:new Date(now).toISOString()};
   const results = {[gemini.id]:success,[ultra.id]:success};
   globalThis.document = element();
@@ -95,7 +95,7 @@ test("popup distinguishes hourly AI Studio updates, daily grants, retries, and r
     alarms:{get:() => ({periodInMinutes:1440, scheduledTime:Date.parse("2026-10-03T01:00:00Z")})},
     storage:{
       onChanged:{addListener:fn => {update = fn;}},
-      local:{get:() => ({enabled:[gemini.id,ultra.id],results})},
+      local:{get:() => ({enabled:[gemini.id,ultra.id],results,waitingForWindow})},
     },
     permissions:{contains:()=>grant},
   };
@@ -105,6 +105,14 @@ test("popup distinguishes hourly AI Studio updates, daily grants, retries, and r
   assert.match(next.textContent,/每日采集.*09:00.*Gemini API 每小时.*18:45/);
   const [free,developer] = cards;
   assert.equal(developer.querySelector(".hint").hidden,true);
+  waitingForWindow = [gemini.id];
+  update({waitingForWindow:{}}, "local");
+  await tick();
+  assert.equal(free.querySelector(".badge").textContent,"等待窗口");
+  assert.match(free.querySelector(".hint").textContent,/普通窗口后自动补采/);
+  assert.equal(free.querySelector(".attempt").textContent,timestamp(success.attempted_at));
+  assert.doesNotMatch(next.textContent,/每小时/);
+  waitingForWindow = [];
   results[gemini.id] = {...success,status:"availability_redirect",retries:2};
   results[ultra.id] = {...success,status:"timeout",retries:2};
   update({results:{}}, "local");

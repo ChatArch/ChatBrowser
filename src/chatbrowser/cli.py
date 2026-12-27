@@ -414,11 +414,11 @@ def gemini_web_status(output):
 
 @collector_group.command(name="wake")
 @click.option("--credits-profile", help="Existing Chrome directory for the original collector.")
-@click.option("--gemini-profile", help="Existing Chrome directory for the Gemini web collector.")
-@click.option("--apply", is_flag=True, help="Request profile startup when receipts are due.")
+@click.option("--gemini-profile", help="Compatibility option. The Gemini collector waits for an existing window.")
+@click.option("--apply", is_flag=True, help="Request background startup only for an overdue direct Azure check.")
 @click.option("--output", default="text", show_default=True, type=OUTPUT_CHOICES)
 def collector_wake(credits_profile, gemini_profile, apply, output):
-    """Check due receipts and optionally wake paired macOS Chrome profiles."""
+    """Optionally wake the paired Chrome profile for a direct Azure check on macOS."""
     import sys
     if sys.platform != "darwin":
         raise click.ClickException("Profile wake is supported on macOS only.")

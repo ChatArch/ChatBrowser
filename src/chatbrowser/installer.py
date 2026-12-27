@@ -61,8 +61,7 @@ def _artifacts(root: Path, folder: Path, manifest: Path, *, gemini_web=False) ->
         if item.is_file() and item.name.endswith((".js", ".html", ".css", ".json"))
     }
     if gemini_web:
-        for name in ("window.js", "waiting.html"):
-            payload[extension / name] = files("chatbrowser").joinpath("extension", name).read_bytes()
+        payload[extension / "window.js"] = files("chatbrowser").joinpath("extension", "window.js").read_bytes()
         required = {"reader.js", "worker.js", "popup.html", "popup.js", "popup.css"}
         if not all(extension / name in payload for name in required):
             raise ValueError("incomplete Gemini collector")

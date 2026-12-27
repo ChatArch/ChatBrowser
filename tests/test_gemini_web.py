@@ -55,6 +55,8 @@ def test_native_host_isolated_install(root):
     assert native["path"] == str(d/"native-host")
     assert "-m chatbrowser.gemini_web" in (d/"native-host").read_text()
     assert (root/"chatbrowser/collector/install.json").read_bytes() == main_receipt
+    assert not (d/"extension/waiting.html").exists()
+    assert not (root/"chatbrowser/collector/extension/waiting.html").exists()
     assert (d/"extension/window.js").read_bytes() == (root/"chatbrowser/collector/extension/window.js").read_bytes()
     (d/"extension/reader.js").write_text("unmanaged")
     assert cli("install","--apply").exit_code != 0

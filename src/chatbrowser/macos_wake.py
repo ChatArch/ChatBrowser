@@ -10,11 +10,13 @@ import subprocess
 import sys
 import time
 
-from . import collector, gemini_web, installer
+from . import collector, installer
 from .wake_schedule import due_sources
 
 PROFILE = re.compile(r"Default|Profile [1-9][0-9]{0,4}")
 CHROME = "/Applications/Google Chrome.app"
+# A due DOM reader must wait for a normal window in its own profile.
+_DIRECT = frozenset({"azure-student-credit"})
 
 
 def _running() -> bool:
@@ -55,28 +57,36 @@ def _launch(profile: str) -> None:
     _start("--profile-directory=" + profile)
 
 
-def _read(channel, root):
-    return gemini_web.status(root) if channel == "gemini-web" else installer.status()
-
-
 def _plan(root, channel, profile, now, apply):
+    # Keep accepting the legacy --gemini-profile option without probing or
+    # launching a profile that cannot obtain a receipt without a visible tab.
+    if channel != "collector":
+        return {"channel": channel, "sources": [], "action": "idle"}
     directory = root / "chatbrowser/wake"
     path = directory / (channel + ".json")
     installer._check_path(path)
     previous = collector.load(path)
-    current = _read(channel, root)
-    sources = sorted(due_sources(channel, current, now))
+    current = installer.status()
+    sources = sorted(_DIRECT.intersection(due_sources(channel, current, now)))
     result = {"channel": channel, "sources": sources, "action": "idle"}
+    # Older requests could contain mixed DOM and background receipts. Changes
+    # to DOM readers must neither reset the cooldown nor signal completion.
+    previous_stamps = previous.get("receipts", {})
+    if not isinstance(previous_stamps, dict):
+        raise ValueError("Invalid wake reservation")
+    prior = {k: v for k, v in previous_stamps.items() if k in _DIRECT}
+    direct = {r["source"]: r.get("attempted_at") for r in current.get("sources", ())
+              if isinstance(r, dict) and r.get("source") in _DIRECT and r.get("bound") is True}
     if not sources:
-        if apply and previous.get("pending"):
+        if (apply and previous.get("pending") and current.get("paired") is True
+                and any(direct.get(k) and direct[k] != v for k, v in prior.items())):
             collector.save(path, {**previous, "pending": False, "resolved_at": int(now.timestamp())})
         return result
 
-    rows = current.get("sources", ()) if channel == "collector" else [{"source": channel, **current}]
-    stamps = {r["source"]: r.get("attempted_at") for r in rows if r["source"] in sources}
+    stamps = {k: direct[k] for k in sources}
     instant = int(now.timestamp())
     count = 0
-    if previous.get("pending") and previous.get("receipts") == stamps and previous.get("profile") == profile:
+    if previous.get("pending") and prior == stamps and previous.get("profile") == profile:
         count = previous["attempts"]
         cooldown = 600 if count == 1 else 3600
         elapsed = instant - previous["requested_at"]
@@ -119,7 +129,7 @@ def wake(*, credits=None, gemini=None, apply=False):
             output.append(row)
         return {"collectors": output}
 
-    if not apply:
+    if not apply or credits is None:
         return collect()
     directory = root / "chatbrowser/wake"
     installer._check_path(directory)

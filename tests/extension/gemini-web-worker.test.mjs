@@ -21,6 +21,7 @@ const usage = {
 };
 const ok = {status:"ok",identity:expected,usage};
 let sequence = 0;
+const regular = {id:11,type:"normal",incognito:false,focused:true};
 
 async function browser(t) {
   const events = {};
@@ -66,13 +67,8 @@ async function browser(t) {
     action:{setBadgeBackgroundColor() {},setBadgeText(opts){state.actions.push(opts.text);}},
     storage:{local:store(local),session:store(session),onChanged:on("storage")},
     windows:{
-      getAll:async()=>state.empty ? [] : [{id:11,focused:true}],
-      async create(opts) {
-        assert.deepEqual(opts,{url:prefix+"waiting.html",state:"minimized",focused:false,type:"normal"});
-        tabs.set(22,{id:22, url:opts.url});
-        return {id:11,tabs:[tabs.get(22)]};
-      },
-      async get(id) {return {id,focused:false,state:"minimized",tabs:[...tabs.values()]};},
+      onCreated:on("window"),
+      getAll:async()=>state.empty ? [] : [regular],
     },
     tabs:{
       onActivated:on("activate"),
@@ -108,6 +104,7 @@ async function browser(t) {
 
 test("minimal manifest, uniform host binding, bounded projection and single flight", async t => {
   const manifest=JSON.parse(await readFile(new URL("manifest.json",root),"utf8"));
+  assert.equal(manifest.version,"0.1.1");
   assert.deepEqual(manifest.permissions.slice().sort(),["alarms","nativeMessaging","scripting","storage"]);
   assert.deepEqual(manifest.host_permissions,["https://gemini.google.com/*"]);
   assert.equal(manifest.optional_host_permissions,undefined);
@@ -216,9 +213,8 @@ test("retry a failed page twice at short intervals then back off, waiting for hy
   assert.equal(s.wake.scheduledTime,s.now+30*minute);
 });
 
-test("only removes owned inactive tabs, including a temporary minimized window", async t => {
+test("only removes owned inactive tabs in an existing window", async t => {
   const s=await browser(t);
-  s.empty=true;
   s.events.install();
   await tick();
   assert.equal(s.local.state.status,"ok");
@@ -285,10 +281,88 @@ test("popup shows the actual Chrome alarm and only sends an explicit refresh", a
   assert.equal(messages.length,0);
   await elements["#refresh"].click();
   assert.deepEqual(messages,[{op:"refresh"}]);
+  s.local.waitingForWindow=true;
+  s.events.storage({waitingForWindow:{}}, "local");
+  await tick();
+  assert.equal(elements["#status"].textContent,"等待窗口");
+  assert.match(elements["#next"].textContent,/普通窗口/);
+  assert.match(elements["#success"].textContent,/20:30/);
+  s.local.waitingForWindow=false;
   s.local.state={status:"wrong_profile"};
   delete s.wake;
   s.events.storage({state:{}}, "local");
   await tick();
   assert.equal(elements["#refresh"].disabled,true);
   assert.equal(elements["#status"].textContent,"已暂停");
+});
+
+test("no eligible window preserves the full Gemini receipt until opening or restart", async t => {
+  const s=await browser(t);
+  const previous={status:"network_error",attempted_at:iso(start-5*minute),
+    last_success_at:iso(start-35*minute),next_at:start,retries:1};
+  s.local.state=structuredClone(previous);
+  s.empty=true;
+  await s.wakeAt(start);
+  assert.deepEqual(s.local.state,previous);
+  assert.equal(s.local.waitingForWindow,true);
+  assert.deepEqual(s.opened,[]);
+  assert.deepEqual(s.requests,[]);
+  assert.equal(s.wake,undefined);
+  s.empty=false;
+  s.events.window({...regular,incognito:true});
+  s.events.window({...regular,type:"popup"});
+  await tick();
+  assert.deepEqual(s.opened,[]);
+  s.events.window(regular);
+  s.events.startup();
+  s.events.window(regular);
+  await tick();
+  assert.deepEqual(s.opened,[{windowId:11,active:false,url}]);
+  assert.equal(s.local.waitingForWindow,false);
+  assert.equal(s.local.state.status,"ok");
+  assert.equal(s.wake.scheduledTime,s.now+30*minute);
+  s.empty=true;
+  await s.wakeAt(s.wake.scheduledTime);
+  assert.equal(s.wake,undefined);
+  assert.equal(s.local.waitingForWindow,true);
+  s.empty=false;
+  s.events.startup();
+  await tick();
+  assert.equal(s.opened.length,2);
+  assert.equal(s.requests.filter(r=>r.op==="record").length,2);
+});
+
+test("Gemini coalesces normal windows opened while checking the last window", async t => {
+  const s=await browser(t);
+  let first=true;
+  chrome.windows.getAll=async()=>{
+    if(!first) return [regular];
+    first=false;
+    s.events.window(regular);
+    s.events.window(regular);
+    return [];
+  };
+  s.events.startup();
+  await tick();
+  assert.equal(s.opened.length,1);
+  assert.equal(s.requests.filter(r=>r.op==="record").length,1);
+  assert.equal(s.local.waitingForWindow,false);
+});
+
+test("Gemini does not mark a closed host as an account failure", async t => {
+  const s=await browser(t);
+  const prior={status:"ok",attempted_at:iso(start-minute),last_success_at:iso(start-minute),next_at:start};
+  s.local.state=structuredClone(prior);
+  chrome.tabs.create=async opts=>{
+    s.opened.push(opts);
+    s.empty=true;
+    throw Error("window closed");
+  };
+  s.events.startup();
+  await tick();
+  assert.equal(s.local.waitingForWindow,true);
+  assert.deepEqual(s.local.state,prior);
+  assert.deepEqual(s.requests.map(r=>r.op),["settings"]);
+  assert.deepEqual(s.opened,[{windowId:11,active:false,url}]);
+  assert.equal(s.wake,undefined);
 });
