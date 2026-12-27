@@ -26,17 +26,17 @@ function notify(text) {
 
 async function render() {
   try {
-    const {state = {}} = await chrome.storage.local.get("state");
+    const {state = {}, waitingForWindow} = await chrome.storage.local.get(["state","waitingForWindow"]);
     const scheduled = await chrome.alarms.get("gemini-web-update");
-    const busy = state.status === "running";
+    const busy = !waitingForWindow && state.status === "running";
     const [label, hint] = labels.get(state.status) ?? ["待采集"];
-    status.textContent = label;
+    status.textContent = waitingForWindow ? "等待窗口" : label;
     status.dataset.state = hint ? "warn" : state.status;
-    notify(hint || "");
+    notify(waitingForWindow ? "此资料打开普通窗口后自动补采。" : hint || "");
     document.querySelector("#attempt").textContent = stamp(state.attempted_at);
     document.querySelector("#success").textContent = stamp(state.last_success_at);
     document.querySelector("#next").textContent = busy ? "采集中" :
-      scheduled ? stamp(scheduled.scheduledTime) : "已暂停";
+      waitingForWindow ? "打开普通窗口后" : scheduled ? stamp(scheduled.scheduledTime) : "已暂停";
     button.disabled = busy || state.status === "wrong_profile";
     button.textContent = busy ? "正在刷新…" : "立即刷新";
   } catch {
@@ -55,6 +55,6 @@ button.addEventListener("click", async () => {
   }
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.state) render();
+  if (area === "local" && (changes.state || changes.waitingForWindow)) render();
 });
 render();

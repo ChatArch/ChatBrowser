@@ -1,4 +1,4 @@
-import { collectionWindow, recoverWindow } from "./window.js";
+import { collectionWindow, normalWindow } from "./window.js";
 import { providers, canRead } from "./providers.js";
 import { alarm, due, hourlyTime, nextRun, retryAlarm, retryTime, windowStart, withRetry } from "./schedule.js";
 
@@ -79,8 +79,8 @@ async function closeInactive(tabId) {
   } catch { /* The user closed the temporary tab. */ }
 }
 
-export async function collect(source, expected, mark = () => {}) {
-  let tabId, owner;
+export async function collect(source, expected, mark = () => {}, windowId) {
+  let tabId;
   try {
     if (!await bounded(canRead(source))) return failure;
     if (source.fetchBalance) {
@@ -92,12 +92,11 @@ export async function collect(source, expected, mark = () => {}) {
       }
     }
     const first = source.verifyUrl || source.url;
-    owner = await collectionWindow(bounded);
-    const options = {url: first, active: false};
-    if (Number.isInteger(owner.windowId)) options.windowId = owner.windowId;
-    const opening = chrome.tabs.create(options);
+    windowId ??= await collectionWindow(bounded);
+    if (windowId === null) return null;
+    const opening = chrome.tabs.create({windowId, url: first, active: false});
     const tab = await bounded(opening).catch(error => {
-      if (error === apiTimeout) opening.then(async late => { await closeInactive(late.id); await owner.release?.(); }, () => {});
+      if (error === apiTimeout) opening.then(late => closeInactive(late.id), () => {});
       throw error;
     });
     tabId = tab.id;
@@ -120,18 +119,20 @@ export async function collect(source, expected, mark = () => {}) {
     if (before.identity !== expected || after.identity !== expected) return {status: "account_mismatch"};
     return {...row, identity: after.identity};
   } catch (error) {
+    // The user may have closed the last window between enumeration and use.
+    if (!source.fetchBalance && await collectionWindow(bounded) === null) return null;
     return error === apiTimeout ? {status: "timeout"} : failure;
   } finally {
     if (tabId !== undefined) await closeInactive(tabId);
-    await owner?.release?.();
   }
 }
 
-async function badge(error, results, enabled) {
+async function badge(error, results, enabled, waiting = false) {
   const problem = error || enabled.some(id => results[id]?.status !== "ok");
   await chrome.action.setBadgeBackgroundColor({color: "#b54708"});
   await chrome.action.setBadgeText({text: problem ? "!" : ""});
-  const title = problem ? "订阅额度需要检查" : enabled.length ? "订阅额度已同步" : "订阅额度";
+  const title = problem ? "订阅额度需要检查" : waiting ? "部分来源等待普通窗口" :
+    enabled.length ? "订阅额度已同步" : "订阅额度";
   await chrome.action.setTitle({title: "ChatBrowser · " + title});
 }
 
@@ -149,10 +150,9 @@ async function armRetry(states, catchUp = false) {
 async function sync(only) {
   // Restore the next wall-clock alarm even if Chrome discarded it at restart.
   await chrome.alarms.create(alarm, {when: nextRun(Date.now()), periodInMinutes: 1440});
-  await recoverWindow(bounded).catch(() => {});
   const storage = chrome.storage.local;
-  const {client = crypto.randomUUID(), results = {}, hostFailure} =
-    await storage.get(["client", "results", "hostFailure"]);
+  const {client = crypto.randomUUID(), results = {}, hostFailure, waitingForWindow = []} =
+    await storage.get(["client", "results", "hostFailure", "waitingForWindow"]);
   // A running record surviving a restart was interrupted. Its provisional
   // retry budget prevents repeated restarts from bypassing the attempt cap.
   for (const state of Object.values(results)) {
@@ -182,16 +182,26 @@ async function sync(only) {
   // Keep optional cards visible in the popup. Only granted sources contribute
   // to the badge or publish an observation to the native host.
   const monitored = new Set();
+  const deferred = new Set(waitingForWindow.filter(id => enabled.includes(id)));
   for (const {id, expected} of sources) {
     const source = providers.find(p => p.id === id);
-    if (!source || !await bounded(canRead(source)).catch(() => false)) continue;
+    if (!source || !await bounded(canRead(source)).catch(() => false)) {
+      deferred.delete(id);
+      continue;
+    }
     monitored.add(id);
     const previous = results[id];
     // A changed parser can recover a failed layout immediately, once per
     // revision. Never revisit successes, identity failures or revoked access.
     const revised = previous?.status === "invalid_data" &&
       source.readerRevision > (previous.readerRevision ?? 0) && previous.stage !== "record";
-    if (target ? target !== id : !revised && !due(previous, Date.now(), id)) continue;
+    if (target ? target !== id : !deferred.has(id) && !revised && !due(previous, Date.now(), id)) continue;
+    const windowId = source.fetchBalance ? undefined : await collectionWindow(bounded);
+    if (windowId === null) {
+      deferred.add(id);
+      continue;
+    }
+    deferred.delete(id);
     const prior = !only && target ? hostFailure : revised ? null : previous;
     const now = Date.now();
     const provisional = withRetry(prior, {
@@ -201,15 +211,16 @@ async function sync(only) {
     // One-shot wake only while collecting. If the service worker is evicted
     // before the receipt, the next worker sees the reserved attempt above.
     await chrome.alarms.create(recoveryAlarm, {when: now + 5 * 60000});
-    await storage.set({results});
+    await storage.set({results, waitingForWindow:[...deferred]});
     let stage = source.verifyUrl ? "verify_before" : "read";
-    const result = await collect(source, expected, value => { stage = value; });
-    if (!await bounded(canRead(source)).catch(() => false)) {
-      // Permission was withdrawn while the tab was loading.
+    const result = await collect(source, expected, value => { stage = value; }, windowId);
+    if (result === null || !await bounded(canRead(source)).catch(() => false)) {
+      // A missing window or revoked permission must not publish a failure.
+      if (result === null) deferred.add(id);
       monitored.delete(id);
       if (previous) results[id] = previous;
       else delete results[id];
-      await storage.set({results});
+      await storage.set({results, waitingForWindow:[...deferred]});
       continue;
     }
     let receipt;
@@ -228,17 +239,20 @@ async function sync(only) {
     await storage.set({results});
     if (status !== "ok") await badge(null, results, [...monitored]);
   }
-  const states = [...monitored].map(id => ({...results[id], id}));
+  await storage.set({waitingForWindow:[...deferred]});
+  // Exclude already-due timers until a real window exists. Otherwise the
+  // hourly/retry alarm would reschedule itself immediately on each wake.
+  const states = [...monitored].filter(id => !deferred.has(id)).map(id => ({...results[id], id}));
   if (states.some(state => state?.status === "host_error")) await storage.set({error: "host_error"});
   // A manual sync can replace an overdue 09:00 alarm before Chrome delivers it.
   // Give untouched providers a single wake; due() still gates every collection.
   const skipped = target && [...monitored].some(id =>
-    id !== target && !(Date.parse(results[id]?.attempted_at) >= windowStart(Date.now())));
+    id !== target && !deferred.has(id) && !(Date.parse(results[id]?.attempted_at) >= windowStart(Date.now())));
   await armRetry(states, skipped);
-  await badge(null, results, [...monitored]);
+  await badge(null, results, states.map(state => state.id), deferred.size > 0);
 }
 
-let running;
+let running, catchUp = false;
 export function start(id) {
   if (running) return false;
   running = sync(id).catch(async error => {
@@ -251,18 +265,30 @@ export function start(id) {
       error: error.message === "wrong_profile" ? "wrong_profile" : "host_error"});
     await badge(true, {}, []);
   }).finally(async () => {
-    try { await chrome.alarms.clear(recoveryAlarm); } finally { running = null; }
+    try { await chrome.alarms.clear(recoveryAlarm); } finally {
+      running = null;
+      if (catchUp) {
+        catchUp = false;
+        start();
+      }
+    }
   });
   return true;
 }
 
 chrome.runtime.onInstalled.addListener(() => start());
 chrome.runtime.onStartup.addListener(() => start());
-chrome.alarms.onAlarm.addListener(event => {
-  if (event.name !== alarm && event.name !== retryAlarm && event.name !== recoveryAlarm) return;
-  // A refresh straddling 09:00 should not suppress other due providers.
-  if (running) running.then(() => start());
+// One trailing check handles a window opening during a delayed enumeration
+// or a manual refresh that straddles the daily boundary.
+function requestCatchUp() {
+  if (running) catchUp = true;
   else start();
+}
+chrome.windows.onCreated.addListener(win => {
+  if (normalWindow(win)) requestCatchUp();
+});
+chrome.alarms.onAlarm.addListener(event => {
+  if ([alarm, retryAlarm, recoveryAlarm].includes(event.name)) requestCatchUp();
 });
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message?.op !== "refresh") return;

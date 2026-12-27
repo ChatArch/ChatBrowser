@@ -1,5 +1,5 @@
 import {readUsage} from "./reader.js";
-import {collectionWindow, recoverWindow} from "./window.js";
+import {collectionWindow, normalWindow} from "./window.js";
 
 const host = "org.chatarch.chatbrowser.gemini_web";
 const url = "https://gemini.google.com/usage";
@@ -112,16 +112,11 @@ async function poll(tabId, expected) {
   return {status:"network_error"};
 }
 
-async function collect(expected) {
-  let owner;
+async function collect(expected, windowId) {
   try {
-    owner = await collectionWindow(bounded);
-    const opening = chrome.tabs.create({windowId:owner.windowId, url, active:false});
+    const opening = chrome.tabs.create({windowId, url, active:false});
     const tab = await bounded(opening).catch(error => {
-      opening.then(async late => {
-        await closeTab(late.id);
-        await owner.release?.();
-      }, () => {}).catch(() => {});
+      opening.then(late => closeTab(late.id), () => {}).catch(() => {});
       throw error;
     });
     managedId = tab.id;
@@ -133,10 +128,10 @@ async function collect(expected) {
     }
     return await poll(managedId, expected);
   } catch {
+    if (await collectionWindow(bounded) === null) return null;
     return {status:"network_error"};
   } finally {
     await releaseTab().catch(() => {});
-    await owner?.release?.().catch(() => {});
   }
 }
 
@@ -148,7 +143,7 @@ async function arm(when) {
 async function save(state) {
   if (state.status === "wrong_profile") await chrome.alarms.clear(alarm);
   else await arm(state.next_at);
-  await chrome.storage.local.set({state});
+  await chrome.storage.local.set({state, waitingForWindow:false});
   const warning = state.status !== "ok";
   await chrome.action.setBadgeBackgroundColor({color:"#a44509"});
   await chrome.action.setBadgeText({text:warning ? "!" : ""});
@@ -156,26 +151,36 @@ async function save(state) {
 
 async function sync(manual) {
   const storage = chrome.storage.local;
-  const {client = crypto.randomUUID(), state = {}} = await bounded(storage.get(["client","state"]));
+  const {client = crypto.randomUUID(), state = {}, waitingForWindow} =
+    await bounded(storage.get(["client","state","waitingForWindow"]));
   await releaseTab();
-  await recoverWindow(bounded);
   const now = Date.now();
   if (!manual) {
     if (state.status === "wrong_profile") return chrome.alarms.clear(alarm);
-    if (state.next_at > now && state.next_at <= now + 30 * minute) return arm(state.next_at);
+    if (!waitingForWindow && state.next_at > now && state.next_at <= now + 30 * minute) return arm(state.next_at);
   }
+
+  async function defer() {
+    // Opening a normal window or restarting the profile will resume the
+    // outstanding read. Preserve the previous receipt and retry count.
+    await storage.set({state, waitingForWindow:true});
+    await chrome.alarms.clear(alarm);
+  }
+  const windowId = await collectionWindow(bounded);
+  if (windowId === null) return defer();
 
   // Persist the client before pairing. Keep an interrupted attempt bounded.
   const prior = timestamp(state.last_success_at);
   const recovery = now + 4 * minute;
   await arm(recovery);
-  await bounded(storage.set({client, state:{status:"running", next_at:recovery, last_success_at:prior,
+  await bounded(storage.set({client, waitingForWindow:false, state:{status:"running", next_at:recovery, last_success_at:prior,
     attempted_at:new Date(now).toISOString(), retries:state.retries ?? 0}}));
   let status, attempted_at, last_success_at, reading;
   try {
     const {expected} = await native({op:"settings",client});
     if (typeof expected !== "string" || !digest.test(expected)) throw new Error("host_error");
-    reading = await collect(expected);
+    reading = await collect(expected, windowId);
+    if (reading === null) return defer();
     const receipt = await native({op:"record",client,...reading});
     status = receipt.status;
     attempted_at = timestamp(receipt.attempted_at);
@@ -202,19 +207,30 @@ async function sync(manual) {
   await save({status, attempted_at, last_success_at, retries, next_at:status === "wrong_profile" ? null : next_at});
 }
 
-let running;
+let running, catchUp = false;
 function start(manual = false) {
   if (running) return false;
   running = sync(manual).catch(async () => {
     const next_at = Date.now() + 30 * minute;
     await save({status:"host_error",attempted_at:new Date().toISOString(),last_success_at:null,
       retries:3,next_at}).catch(() => {});
-  }).finally(() => { running = null; });
+  }).finally(() => {
+    running = null;
+    if (catchUp) {
+      catchUp = false;
+      start();
+    }
+  });
   return true;
 }
 
 chrome.runtime.onInstalled.addListener(() => start());
 chrome.runtime.onStartup.addListener(() => start());
+chrome.windows.onCreated.addListener(win => {
+  if (!normalWindow(win)) return;
+  if (running) catchUp = true;
+  else start();
+});
 chrome.alarms.onAlarm.addListener(event => {
   if (event.name === alarm) start();
 });

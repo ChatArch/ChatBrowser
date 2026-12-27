@@ -3,6 +3,7 @@ import { providers, canRead } from "./providers.js";
 
 const labels = new Map([
   ["ok", ["已同步", "ok"]],
+  ["deferred", ["等待窗口", "idle", "此资料打开普通窗口后自动补采。"]],
   ["running", ["采集中", "busy"]],
   ["auth_required", ["需要登录", "warn", "请打开官方页面完成登录，然后刷新。"]],
   ["account_mismatch", ["账号不符", "warn", "请核对当前登录的账号及所选订阅或项目。"]],
@@ -78,8 +79,8 @@ async function render() {
   let plan = scheduled?.periodInMinutes === 1440
     ? "每日采集 · 下次 " + timestamp(scheduled.scheduledTime) + " 北京时间"
     : "每日计划未运行，请刷新任一来源恢复";
-  const {results = {}, enabled = [], error, hostFailure} =
-    await chrome.storage.local.get(["results", "enabled", "error", "hostFailure"]);
+  const {results = {}, enabled = [], error, hostFailure, waitingForWindow = []} =
+    await chrome.storage.local.get(["results", "enabled", "error", "hostFailure", "waitingForWindow"]);
   const wrongProfile = error === "wrong_profile";
   const now = Date.now();
   announce(wrongProfile ? "当前 Chrome 个人资料未配对，请切换到已配对的个人资料。" :
@@ -103,6 +104,7 @@ async function render() {
     const card = cardFor(source);
     const result = results[source.id] ?? {};
     let status = error && result.status === "running" ? "host_error" : result.status;
+    if (!error && status !== "running" && waitingForWindow.includes(source.id)) status = "deferred";
     if (needsAccess.has(source)) status = "permission";
     const [label, state, defaultHint] = labels.get(status) ??
       (result.status ? ["待检查", "warn"] : ["待采集", "idle"]);
@@ -139,6 +141,6 @@ function update() {
   render().catch(() => announce("无法读取本机采集状态，请重新打开扩展。"));
 }
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && ["results", "enabled", "error"].some(key => key in changes)) update();
+  if (area === "local" && ["results", "enabled", "error", "waitingForWindow"].some(key => key in changes)) update();
 });
 update();

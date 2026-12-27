@@ -10,6 +10,7 @@ import {gemini} from "../../src/chatbrowser/extension/gemini.js";
 import {ultra} from "../../src/chatbrowser/extension/ultra.js";
 
 const events = {};
+const regular = {id:11,type:"normal",incognito:false,focused:true};
 const on = name => ({addListener: f => {events[name] = f;}});
 const expected = "a".repeat(64);
 const storage = {}, requests = [], actions = [];
@@ -48,8 +49,9 @@ globalThis.chrome = {
     },
   },
   storage: {local:{get: () => structuredClone(storage), set: v => Object.assign(storage, structuredClone(v))}},
+  windows: {onCreated:on("window"),getAll:async()=>[regular]},
   tabs: {
-    create(options) {assert.equal(options.active, false); current = options.url; return {id:33};},
+    create(options) {assert.equal(options.windowId,11);assert.equal(options.active, false); current = options.url; return {id:33};},
     get(id) {assert.equal(id,33); return {status:"complete",url:current,active};},
     update(id, {url}) {assert.equal(id,33); current = url;},
     remove(id) {assert.equal(id,33); current = null;},
@@ -72,6 +74,7 @@ const row = {status:"ok",balance:{remaining_usd:"100"}};
 test("manifest keeps the native host and isolates the two optional Google origins", async () => {
   const path = "../../src/chatbrowser/";
   const manifest = JSON.parse(await readFile(new URL(path+"extension/manifest.json",import.meta.url)));
+  assert.equal(manifest.version,"0.2.11");
   const hex = createHash("sha256").update(Buffer.from(manifest.key,"base64")).digest("hex").slice(0,32);
   const id = [...hex].map(c => String.fromCharCode(97+parseInt(c,16))).join("");
   const host = await readFile(new URL(path+"collector.py",import.meta.url),"utf8");
@@ -750,4 +753,111 @@ test("Azure never needs a window or tab, including when a direct read fails", as
   } finally {
     chrome.windows = old;
   }
+});
+
+test("windowless daily sync still reads Azure, defers DOM and does not advance old timestamps", async t => {
+  t.mock.method(globalThis,"setTimeout",fastPoll);
+  t.mock.method(Date,"now",()=>morning);
+  storage.hostFailure = null;
+  storage.waitingForWindow = [];
+  const before = failed("ok",morning-86400000);
+  storage.results = {[openai.id]:before};
+  const windows = t.mock.method(chrome.windows,"getAll",async()=>[]);
+  const create = t.mock.method(chrome.tabs,"create");
+  const from = requests.length;
+  const records = () => requests.slice(from).filter(req=>req.op==="record").map(req=>req.id);
+  results = [{...ok,...row},ok,row,ok];
+  events.startup();
+  await tick();
+  assert.deepEqual(records(),[azure.id]);
+  assert.deepEqual(storage.results[openai.id],before);
+  assert.deepEqual(storage.waitingForWindow,[openai.id]);
+  assert.equal(create.mock.callCount(),0);
+  assert.equal(retry,undefined);
+  assert.equal(recovery,undefined);
+  events.window({...regular,incognito:true});
+  events.window({...regular,type:"popup"});
+  await tick();
+  assert.equal(windows.mock.callCount(),1);
+  windows.mock.mockImplementation(async()=>[regular]);
+  events.window(regular);
+  events.window(regular);
+  events.startup();
+  await tick();
+  assert.deepEqual(records(),[azure.id,openai.id]);
+  assert.equal(create.mock.callCount(),1);
+  assert.deepEqual(create.mock.calls[0].arguments[0],{windowId:regular.id,active:false,url:openai.verifyUrl});
+  assert.deepEqual(storage.waitingForWindow,[]);
+});
+
+test("deferred hourly or retry alarms never re-arm themselves at the current instant", async t => {
+  const now = morning+62*minute;
+  t.mock.method(Date,"now",()=>now);
+  t.mock.method(globalThis,"setTimeout",fastPoll);
+  chrome.permissions={contains:()=>true};
+  const windows=t.mock.method(chrome.windows,"getAll",async()=>[]);
+  const before={
+    [gemini.id]:failed("ok",morning),
+    [ultra.id]:withRetry(null,failed("network_error",morning),false,morning),
+  };
+  storage.results=structuredClone(before);
+  storage.waitingForWindow=[];
+  const records=[];
+  t.mock.method(chrome.runtime,"sendNativeMessage",(_,req)=>{
+    if(req.op==="settings") return {ok:true,sources:[{id:gemini.id,expected},{id:ultra.id,expected}]};
+    records.push(req.id);
+    return {ok:true,status:"ok",attempted_at:new Date(now).toISOString(),last_success_at:new Date(now).toISOString()};
+  });
+  events.alarm({name:retryAlarm});
+  await tick();
+  assert.deepEqual(storage.results,before);
+  assert.deepEqual(storage.waitingForWindow,[gemini.id,ultra.id]);
+  assert.deepEqual(records,[]);
+  assert.equal(retry,undefined);
+  assert.equal(recovery,undefined);
+  windows.mock.mockImplementation(async()=>[regular]);
+  results=[ok,ok];
+  events.startup();
+  await tick();
+  assert.deepEqual(records,[gemini.id,ultra.id]);
+  assert.deepEqual(storage.waitingForWindow,[]);
+  assert.equal(retry.when,now+60*minute);
+});
+
+test("an opening that races a stale empty window enumeration still catches up once", async t => {
+  t.mock.method(Date,"now",()=>morning);
+  t.mock.method(globalThis,"setTimeout",fastPoll);
+  storage.results={[azure.id]:failed("ok",morning)};
+  let first=true;
+  t.mock.method(chrome.windows,"getAll",async()=>{
+    if(!first) return [regular];
+    first=false;
+    events.window(regular);
+    events.window(regular);
+    return [];
+  });
+  const from=requests.length;
+  results=[ok,row,ok];
+  events.startup();
+  await tick();
+  assert.deepEqual(requests.slice(from).filter(req=>req.op==="record").map(req=>req.id),[openai.id]);
+  assert.deepEqual(storage.waitingForWindow,[]);
+});
+
+test("closing the last eligible window restores its receipt and never retries without a windowId", async t => {
+  t.mock.method(Date,"now",()=>morning);
+  const before={[azure.id]:failed("ok",morning),[openai.id]:failed("ok",morning-1)};
+  storage.results=structuredClone(before);
+  let closed=false;
+  t.mock.method(chrome.windows,"getAll",async()=>closed?[]:[regular]);
+  const create=t.mock.method(chrome.tabs,"create",async()=>{closed=true; throw Error("closed");});
+  const from=requests.length;
+  events.startup();
+  await tick();
+  assert.deepEqual(requests.slice(from).map(req=>req.op),["settings"]);
+  assert.deepEqual(storage.results,before);
+  assert.deepEqual(storage.waitingForWindow,[openai.id]);
+  assert.equal(create.mock.callCount(),1);
+  assert.equal(create.mock.calls[0].arguments[0].windowId,11);
+  assert.equal(retry,undefined);
 });
