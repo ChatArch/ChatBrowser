@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.7 - 2026-12-27
+
+- Remove collector-created windows from both Chrome extensions. Use inactive tabs in existing normal windows only. Defer rendered sources until a window opens and preserve their original timestamps.
+- Restrict macOS profile wake requests to direct Azure reads. Keep the Gemini profile option compatible without launching that profile.
+
 ## 0.2.6 - 2026-12-27
 
 - Read Azure for Students balances directly in the paired extension worker. Validate the subscription, amounts and dates without executing portal scripts. Stop at login redirects and keep the last verified reading.

@@ -114,7 +114,7 @@ Load the printed extension directory as an unpacked extension in the intended Ch
 
 The paired extension checks the Azure balance page directly. Chrome handles sign-in for this request. The worker reads only the embedded balance data, checks the subscription, amounts and dates, and stops on a sign-in redirect. It never opens a window or a tab for this request.
 
-For sources that require a rendered page, when the paired Chrome profile is running without normal windows, the collector creates a temporary minimized window. It only removes an untouched placeholder. A revised parser can recheck a previously unrecognized page once.
+Both extensions use inactive tabs in existing non-incognito windows for rendered pages. The tabs may appear in the tab strip. With no such window, they defer the read until a normal window opens for that profile. They never create windows or count deferrals as successful checks. Reload each enabled extension after installing this update.
 
 On a temporary failure the collector retries the affected source after 5 and 30 minutes. This short retry budget resets daily at 09:00 Shanghai time. Missed retries are combined after a restart. The popup shows the failed step and the next retry time when available. Login failures, mismatches and missing site permissions require manual attention.
 
@@ -147,15 +147,15 @@ Replace google-ai-team with the named Glance source ID. Pipe only the 64 lowerca
 
 After successful pairing, set `account_sha256` to the same digest and `auto_update` to true in the private plan at `glance/private/google-ai/<id>.json` for ChatGlance 0.5.10 or newer. The native host writes the adjacent `<id>.browser.json` atomically with only a source and account check, status, timestamps, five-hour and weekly usage. Failures and account mismatches hide old readings. Local pairing state lives in `$CHATARCH_HOME/chatbrowser/gemini-web/`.
 
-Keep this Chrome profile loaded and signed in. The collector checks every 30 minutes, catches up on startup and checks about a minute after earlier resets. Temporary failures retry after 5 minutes and again 15 minutes later. Use the popup to see the next scheduled check or refresh on demand. No model requests are made.
+While a normal window is available, the paired extension checks every 30 minutes and about a minute after earlier resets. Temporary failures retry after 5 minutes and again 15 minutes later. Missed checks are combined when the profile has a window again. No model requests are made.
 
 ## Wake paired profiles on macOS
 
-Chrome can suspend a profile after its last window closes. Check the final directory name of each paired profile on Chrome’s version page. Replace the examples with your actual directories. Either option can be used alone.
+Only Azure can request a background startup. Verify the directory name on the Chrome version page of the paired profile. The optional `--gemini-profile` argument is retained for compatibility and never requests startup.
 
 ```text
-chatbrowser collector wake --credits-profile "Profile 2" --gemini-profile "Profile 3"
-chatbrowser collector wake --credits-profile "Profile 2" --gemini-profile "Profile 3" --apply --output json
+chatbrowser collector wake --credits-profile "Profile 2"
+chatbrowser collector wake --credits-profile "Profile 2" --apply --output json
 ```
 
-Preview is the default. A LaunchAgent in the logged-in user session can run the --apply command once a minute with an absolute executable path and the same CHATARCH_HOME. Only paired, bound sources past their schedule and a 30-second grace period can request Chrome startup. This can start Chrome even if you quit it. The command passes no URL or debugging port and never copies a session. Chrome retains sign-in state and the collector owns its temporary windows. A requested result means a launch request was sent. Verify a fresh success timestamp using the corresponding status command. If no receipt arrives, the next request waits ten minutes, then backs off to hourly. This requires an awake Mac, a logged-in desktop session, an enabled collector and valid site sign-ins.
+Preview is the default. A LaunchAgent in the logged-in user session can run the `--apply` command once a minute with an absolute executable path and the same CHATARCH_HOME. A paired and bound Azure check overdue by 30 seconds may start Chrome in the background, even after quitting. No URL or debugging port is passed. Verify success with the receipt timestamp. Missing receipts back off for ten minutes and then an hour.

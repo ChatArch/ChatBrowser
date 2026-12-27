@@ -114,7 +114,7 @@ chatbrowser collector status --output json
 
 Azure 由已配对的扩展直接读取余额页，Chrome 负责登录状态。后台只解析内嵌余额数据，核对订阅、金额和日期。遇到登录跳转就停止，本次请求不会打开窗口或标签。
 
-对需要渲染网页的来源，已配对的 Chrome 仍在运行但没有普通窗口时，扩展会临时打开最小化窗口。采集结束后只清理未被接管的占位页。解析器升级后会自动重新检查该来源之前无法识别的页面。
+两个扩展只在对应资料已有普通非隐身窗口时用后台标签读取网页，标签栏可能短暂显示该标签。没有合适窗口时，等下次打开该资料的普通窗口再补采。扩展不会新建窗口，也不会更新延期来源的成功时间。升级后请重载已启用的扩展。
 
 临时故障会在首次失败后第 5、30 分钟补采该来源。每天 09:00（北京时间）重置这两次短间隔重试的次数。重启时合并已错过的补采。扩展会提示失败步骤和预计补采时间。登录失效、账号不匹配或未授权时需要人工处理。
 
@@ -145,15 +145,15 @@ chatbrowser collector gemini-web status --output json
 
 首次自动采集后，在 ChatGlance 0.5.10 及以上版本的私有套餐文件 `glance/private/google-ai/<id>.json` 中设置 `account_sha256` 为同一摘要、`auto_update` 为 true。独立观测文件 `<id>.browser.json` 由本机接收端原子写入，只包含来源与身份校验、状态、时间、五小时和每周用量。账号不符或采集失败时隐藏旧用量。运行态文件放在 `$CHATARCH_HOME/chatbrowser/gemini-web/`。
 
-Chrome 需加载此资料并保持登录。扩展每 30 分钟核对一次，重启后补采。若重置更早，在重置后约一分钟复查。临时故障会在 5 分钟、再过 15 分钟后补采。可在弹窗查看下次检查或立即刷新。扩展只读取用量页，不发起模型请求。
+对应资料已有普通窗口时，扩展每 30 分钟核对一次。若重置更早，在重置后约一分钟复查。临时故障会在 5 分钟、再过 15 分钟后补采。再次打开窗口后合并错过的检查。扩展只读取用量页，不发起模型请求。
 
 ## macOS 自动唤起已配对的资料
 
-浏览器没有加载某个资料时，其扩展可能收不到定时事件。先在各资料的 Chrome 版本信息页核实个人资料路径的最后一级目录名。下面的目录名仅为示例，必须与本机实际安装和配对一致。可只传其中一项。
+只有 Azure 的直读任务可请求后台启动。请在已配对资料的 Chrome 版本信息页核实个人资料目录名。`--gemini-profile` 仅为兼容原有任务保留，不会唤起该资料。
 
 ```text
-chatbrowser collector wake --credits-profile "Profile 2" --gemini-profile "Profile 3"
-chatbrowser collector wake --credits-profile "Profile 2" --gemini-profile "Profile 3" --apply --output json
+chatbrowser collector wake --credits-profile "Profile 2"
+chatbrowser collector wake --credits-profile "Profile 2" --apply --output json
 ```
 
-默认预览。可用当前登录用户的 LaunchAgent 每分钟运行一次带 --apply 的命令。使用绝对路径和原有 CHATARCH_HOME。仅对已绑定、已配对且超过原计划 30 秒仍未尝试的来源请求启动对应 Chrome 资料，不指定网页、调试端口或复制会话。Chrome 可能在此前已退出时启动。插件按原权限进行只读查询，自行管理临时窗口。返回 requested 仅代表已请求启动，需用对应 status 的新时间核实成功。若没有新回执，首次等待 10 分钟，之后每小时最多再尝试一次。若本机睡眠、用户未登录桌面、扩展已禁用或站点登录已过期，请恢复相应条件。
+默认预览。当前登录用户的 LaunchAgent 可以每分钟运行一次带 `--apply` 的命令，使用绝对路径和原有 CHATARCH_HOME。仅当 Azure 已绑定、已配对且超过原计划 30 秒仍未尝试时，可请求 Chrome 在后台启动，即使之前已经退出。命令不传网页或调试端口。返回 requested 仅表示已请求启动，需要核实新回执。没有新回执时首次等待 10 分钟，此后每小时最多再试一次。
