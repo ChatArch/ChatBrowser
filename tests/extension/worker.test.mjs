@@ -74,7 +74,7 @@ const row = {status:"ok",balance:{remaining_usd:"100"}};
 test("manifest keeps the native host and isolates the two optional Google origins", async () => {
   const path = "../../src/chatbrowser/";
   const manifest = JSON.parse(await readFile(new URL(path+"extension/manifest.json",import.meta.url)));
-  assert.equal(manifest.version,"0.2.11");
+  assert.equal(manifest.version,"0.2.12");
   const hex = createHash("sha256").update(Buffer.from(manifest.key,"base64")).digest("hex").slice(0,32);
   const id = [...hex].map(c => String.fromCharCode(97+parseInt(c,16))).join("");
   const host = await readFile(new URL(path+"collector.py",import.meta.url),"utf8");
@@ -316,6 +316,17 @@ test("only transient failures retry, coalescing missed alarms and stopping at th
     const late = morning - minute;
     assert.equal(withRetry(null, failed(status,late), true, late).retry_at, undefined);
   }
+});
+
+test("an empty grant result requires the same project before and after collection", async t => {
+  t.mock.method(globalThis, "setTimeout", fastPoll);
+  const empty = {status:"ok", balance:{observed_on:"2026-12-29", no_grants:true}};
+  results = [ok, empty, empty, ok];
+  assert.deepEqual(await collect(openai,expected), {...empty, identity:expected});
+  results = [ok, empty, row, ok];
+  assert.deepEqual(await collect(openai,expected), {...row, identity:expected});
+  results = [ok, empty, empty, {...ok,identity:"b".repeat(64)}];
+  assert.deepEqual(await collect(openai,expected), {status:"account_mismatch"});
 });
 
 test("wait for slow DOM hydration but keep both identity checks and a finite deadline", async t => {

@@ -116,7 +116,14 @@ def bind(home, kind, identifier):
         save(path, records)
 
 
-def _balance(row, today):
+def _balance(row, today, kind):
+    if (kind == "openai-api-credit" and isinstance(row, dict)
+            and row.keys() == {"observed_on", "no_grants"} and row["no_grants"] is True
+            and isinstance(row["observed_on"], str)):
+        observed = date.fromisoformat(row["observed_on"])
+        if observed > today or row["observed_on"] != observed.isoformat():
+            raise ValueError("invalid observation date")
+        return row
     fields = {"observed_on", "expires_on", "total_usd", "remaining_usd"}
     if not isinstance(row, dict) or row.keys() != fields or not all(isinstance(v, str) for v in row.values()):
         raise ValueError("invalid fields")
@@ -223,15 +230,18 @@ def _write(home, kind, expected, msg, now):
             observation = last = None
         data = {field: observation}
     else:
-        history = [_balance(item, today) for item in prior.get("history", [])]
+        history = [_balance(item, today, kind) for item in prior.get("history", [])]
         if prior and (prior.get("schema") != 1 or prior.get("balance") != (history[-1] if history else None)):
             raise ValueError("invalid prior balance")
         if status == "ok":
             try:
-                row = _balance(msg.get("balance"), today)
+                row = _balance(msg.get("balance"), today, kind)
                 if history and row["observed_on"] < history[-1]["observed_on"]:
                     raise ValueError("stale page")
-                if kind == "openai-api-credit" and Decimal(row["total_usd"]) not in {100, 200}:
+                if row.get("no_grants"):
+                    if row["observed_on"] != today.isoformat():
+                        raise ValueError("stale empty grant list")
+                elif kind == "openai-api-credit" and Decimal(row["total_usd"]) not in {100, 200}:
                     raise ValueError("ambiguous grant")
             except ValueError:
                 status = "invalid_data"

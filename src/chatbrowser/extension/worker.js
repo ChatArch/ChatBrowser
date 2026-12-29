@@ -109,7 +109,11 @@ export async function collect(source, expected, mark = () => {}, windowId) {
     if ((await bounded(chrome.tabs.get(tabId))).active) return failure;
     mark("read");
     await bounded(chrome.tabs.update(tabId, {url: source.url}));
-    const row = await probe(tabId, source.url, source.read, []);
+    let row = await probe(tabId, source.url, source.read, []);
+    if (source.id === "openai-api-credit" && row.status === "ok" && row.balance?.no_grants === true) {
+      // Give a transient empty view another poll to hydrate before clearing a prior balance.
+      row = await probe(tabId, source.url, source.read, []);
+    }
     if (row.status !== "ok") return row;
     if ((await bounded(chrome.tabs.get(tabId))).active) return failure;
     mark("verify_after");

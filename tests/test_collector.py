@@ -185,6 +185,39 @@ def test_only_the_configured_project_and_grant_are_accepted(paired):
     assert not (paired / SNAPSHOT).exists()
 
 
+def test_openai_explicit_empty_grants_replace_amount_and_preserve_mixed_history(paired):
+    path = paired / "glance/private/openai-api-credit/pro.browser.json"
+    first = {**CREDIT, "total_usd": "100.00"}
+    empty = {"observed_on": "2025-04-06", "no_grants": True}
+    last = {**first, "observed_on": "2025-04-07"}
+    packet = message(id=OPENAI, identity=digest(PROJECT), balance=first)
+    assert collector.dispatch(paired, packet, NOW)["status"] == "ok"
+    tomorrow = NOW + timedelta(days=1)
+    assert collector.dispatch(paired, {**packet, "identity": digest("wrong"), "balance": empty},
+                              tomorrow)["status"] == "account_mismatch"
+    assert collector.load(path)["balance"] == first
+    result = collector.dispatch(paired, {**packet, "balance": empty}, tomorrow)
+    assert result["status"] == "ok" and result["last_success_at"] == result["attempted_at"]
+    assert collector.load(path)["balance"] == empty
+    error = collector.dispatch(paired, {**packet, "status": "invalid_data"}, tomorrow + timedelta(hours=1))
+    assert error["last_success_at"] == result["last_success_at"]
+    assert collector.load(path)["balance"] == empty
+    assert collector.dispatch(paired, {**packet, "balance": last}, NOW + timedelta(days=2))["status"] == "ok"
+    assert collector.load(path)["history"] == [first, empty, last]
+
+
+def test_empty_grants_require_openai_only_and_exact_dated_marker(paired):
+    packet = message(id=OPENAI, identity=digest(PROJECT))
+    empty = {"observed_on": "2025-04-05", "no_grants": True}
+    assert collector.dispatch(paired, message(balance=empty), NOW)["status"] == "invalid_data"
+    for change in ({"no_grants": 1}, {"no_grants": False}, {"observed_on": None},
+                   {"observed_on": "2025-04-06"}, {"observed_on": "2025-04-04"},
+                   {"observed_on": "20250405"}, {"observed_on": "2025-02-29"},
+                   {"remaining_usd": "0"}, {"expires_on": "2025-04-05"}):
+        result = collector.dispatch(paired, {**packet, "balance": {**empty, **change}}, NOW)
+        assert result["status"] == "invalid_data" and result["last_success_at"] is None
+
+
 def test_host_never_writes_through_a_symlink(paired):
     outside = paired / "other"
     outside.mkdir()
