@@ -163,6 +163,8 @@ chatbrowser collector openai check
 chatbrowser collector openai check --activate
 ```
 
+若看到 `profile_busy`，请完全退出专用 Chrome 实例。macOS 上只关闭窗口可能仍有进程在运行，无须退出日常浏览器。
+
 先用 `check` 检查登录状态、项目和赠金。结果以 JSON 输出，检查失败时退出码非零。只有带 `--activate` 的检查成功后，接收端才把这项订阅交给独立资料。已在运行的旧扩展请求也不能覆盖新读数。原绑定、赠金历史和其他订阅保持不变。
 
 后续可通过系统调度运行 `chatbrowser collector openai check`。检查通过 Playwright 无头运行本机 Chrome，使用 `$CHATARCH_HOME/chatbrowser/openai-profile` 中的独立会话，无需打开日常 Chrome 窗口。登录失效时重新执行 `login`，登录后关闭专用窗口并再次检查。要切回原采集器，执行 `chatbrowser collector openai disable`。

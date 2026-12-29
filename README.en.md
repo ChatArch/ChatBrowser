@@ -165,6 +165,8 @@ chatbrowser collector openai check
 chatbrowser collector openai check --activate
 ```
 
+If the status is `profile_busy`, quit only the dedicated Chrome instance. On macOS closing its last window might leave the app running.
+
 Run `check` to verify the session, project and grants. Commands print JSON and unsuccessful checks return a nonzero exit code. A successful check with `--activate` transfers collection for this source to the dedicated profile. The native host rejects delayed results from the paired collector. The original binding, grant history and other subscriptions remain intact.
 
 You can schedule `chatbrowser collector openai check` with your system scheduler. Playwright launches the installed Chrome headlessly with the session in `$CHATARCH_HOME/chatbrowser/openai-profile`. Your regular Chrome windows can remain closed. When the session expires, run `login` again, close the dedicated window after signing in and repeat the check. Use `chatbrowser collector openai disable` to return to the paired collector.
