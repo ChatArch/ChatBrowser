@@ -2,7 +2,7 @@
 // Keep both entry points self-contained for chrome.scripting.executeScript.
 export const openai = {
   id: "openai-api-credit",
-  readerRevision: 1,
+  readerRevision: 2,
   title: "ChatGPT Pro · API 赠金",
   url: "https://platform.openai.com/settings/organization/billing/credit-grants",
   verifyUrl: "https://platform.openai.com/settings/organization/projects",
@@ -84,12 +84,24 @@ export const openai = {
       return d.toISOString().slice(0, 10);
     }
 
-    // Ignore report totals. Only use an explicitly labeled balance cell in
-    // one available grant row, never an inactive row or a spent/limit column.
+    const observed_on = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    const tables = [...main.querySelectorAll('table, [role="grid"], [role="table"]')]
+      .filter(table => table.getClientRects().length);
+    // The USD grants page has a distinct, explicit empty view. Missing rows,
+    // stale tables, conflicting totals and an unfinished render cannot prove it.
+    if (/No credit grants found/i.test(text)) {
+      const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
+      if (tables.length || /\$/.test(text) || lines.filter(line => /No credit grants found/i.test(line)).length !== 1
+          || lines.slice(-3).join(" ") !== "Credit Grants USD No credit grants found.") return invalid;
+      return {status: "ok", balance: {observed_on, no_grants: true}};
+    }
+
+    // Ignore report totals and never infer a balance from a spent/limit column.
     const available = [];
+    const exhausted = [];
+    let rows = 0;
     const clean = cell => cell.innerText.trim().replace(/\s+/g, " ");
-    for (const table of main.querySelectorAll('table, [role="grid"], [role="table"]')) {
-      if (!table.getClientRects().length) continue;
+    for (const table of tables) {
       const headers = [...table.querySelectorAll('th, [role="columnheader"]')].map(clean);
       const start = headers.findIndex(h => /^(?:Received|Granted|Issued|Start(?: date)?|Date granted|Date|收到日期|发放日期|授予日期|生效日期|日期)$/i.test(h));
       const status = headers.findIndex(h => /^(?:Status|State|状态)$/i.test(h));
@@ -99,18 +111,22 @@ export const openai = {
       for (const row of table.querySelectorAll('tr, [role="row"]')) {
         if (!row.getClientRects().length) continue;
         const cells = [...row.querySelectorAll('td, [role="gridcell"], [role="cell"]')].map(clean);
-        if (!/^(?:Available|可用)$/i.test(cells[status])) continue;
+        if (!cells.length) continue;
+        rows++;
+        const spent = /^(?:Exhausted|Used up|Fully used|已用尽)$/i.test(cells[status]);
+        if (!spent && !/^(?:Available|可用)$/i.test(cells[status])) continue;
         if (cells.length !== headers.length) return invalid;
-        available.push({start: cells[start], amount: cells[amount], end: cells[end]});
+        (spent ? exhausted : available).push({start: cells[start], amount: cells[amount], end: cells[end]});
       }
     }
-    if (available.length !== 1) return invalid;
-    const grant = available[0];
+    const singleExhausted = rows === 1 && tables.length === 1 && exhausted.length === 1;
+    if (!singleExhausted && available.length !== 1) return invalid;
+    const grant = singleExhausted ? exhausted[0] : available[0];
     const amounts = grant.amount.match(/^(?:US)?\$\s*((?:0|[1-9]\d{0,2})(?:\.\d{1,2})?)\s*\/\s*(?:US)?\$\s*((?:100|200)(?:\.0{1,2})?)$/);
     if (!amounts || Number(amounts[1]) > Number(amounts[2])) return invalid;
+    if (singleExhausted && Number(amounts[1]) !== 0) return invalid;
     const issued = iso(grant.start);
     const expires_on = iso(grant.end);
-    const observed_on = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
     if (!issued || !expires_on || issued > observed_on || observed_on > expires_on || issued >= expires_on) return invalid;
     return {
       status: "ok",

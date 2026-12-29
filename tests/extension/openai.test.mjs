@@ -119,6 +119,31 @@ test("ignore the summary and historical grants and return only the four visible 
     {status: "ok", balance: {...expectedBalance, total_usd: "200", remaining_usd: "0"}});
 });
 
+test("only an explicit, unambiguous USD empty view can clear the prior grant", async () => {
+  const text = "Promotions\nCredit Grants\nUSD\nNo credit grants found.";
+  assert.deepEqual(await inject("read", {text}),
+    {status: "ok", balance: {observed_on: "2025-06-01", no_grants: true}});
+  assert.deepEqual(await inject("read", {text, busy: true}), {status: "pending"});
+  for (const ambiguous of ["No credit grants found.", "Credit Grants\nUSD", text.replace("USD", "EUR"),
+    text.replace("Credit Grants", "Other"), text + "\nError", "US$1.91\n" + text, text + "\n" + text]) {
+    assert.deepEqual(await inject("read", {text: ambiguous}), invalid);
+  }
+  for (const rows of [[], [active], [past]]) {
+    assert.deepEqual(await inject("read", {text, tables: [table(billing, rows)]}), invalid);
+  }
+});
+
+test("an explicitly exhausted grant requires a single dated row with zero remaining", async () => {
+  const spent = [active[0], "Exhausted", "$0.00 / $100.00", active[3]];
+  const read = rows => inject("read", {tables: [table(billing, rows)]});
+  assert.deepEqual(await read([spent]),
+    {status: "ok", balance: {...expectedBalance, total_usd: "100.00", remaining_usd: "0.00"}});
+  for (const rows of [[spent, spent], [spent, past], [[spent[0], "Inactive", spent[2], spent[3]]],
+    [[spent[0], spent[1], "$0.01 / $100", spent[3]]], [[...spent.slice(0, 3), "2025-05-31"]]]) {
+    assert.deepEqual(await read(rows), invalid);
+  }
+});
+
 test("reject ambiguous, missing and inactive grants, spent amounts and summary-only pages", async () => {
   for (const tables of [[], [table(billing, [past])], [table(billing, [active, active])],
     [table(billing, [active]), table(billing, [active])], [table(billing, [active], false)],

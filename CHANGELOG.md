@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.8 - 2026-12-29
+
+- Extension 0.2.12 verifies the OpenAI project before and after reading the explicit empty USD grants view. Record the observation date without inventing a grant, amount or expiry. Keep earlier balances in history.
+- Recognize a single unexpired, explicitly exhausted grant with zero remaining. Keep the last verified reading on missing, ambiguous or inactive rows.
+
 ## 0.2.7 - 2026-12-27
 
 - Remove collector-created windows from both Chrome extensions. Use inactive tabs in existing normal windows only. Defer rendered sources until a window opens and preserve their original timestamps.
