@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import shlex
 import sys
+from types import SimpleNamespace
 
 import pytest
 from click.testing import CliRunner
@@ -23,6 +24,39 @@ def sandbox(tmp_path, monkeypatch):
 
 def run(*args, data=None):
     return CliRunner().invoke(main, ["collector", *args], input=data)
+
+
+@pytest.mark.parametrize(("action", "args", "status", "code"), [
+    ("login", [], "login_opened", 0),
+    ("disable", [], "ok", 0),
+    ("check", [], "auth_required", 1),
+    ("check", ["--activate"], "account_mismatch", 1),
+    ("check", ["--activate"], "ok", 0),
+])
+def test_openai_commands_use_dedicated_profile_and_json(sandbox, monkeypatch, action, args, status, code):
+    calls = []
+
+    def invoke(home, **kwargs):
+        calls.append((home, kwargs))
+        return {"status": status}
+
+    monkeypatch.setattr("chatbrowser.openai_profile", SimpleNamespace(**{action: invoke}), raising=False)
+    result = run("openai", action, *args)
+    assert result.exit_code == code, result.output
+    assert json.loads(result.output) == {"status": status}
+    assert calls == [(sandbox, {"activate": bool(args)} if action == "check" else {})]
+
+
+@pytest.mark.parametrize("action", ["login", "disable", "check"])
+def test_openai_profile_errors_do_not_disclose_exception_text(sandbox, monkeypatch, action):
+    def fail(home, **kwargs):
+        raise ValueError("PRIVATE_CANARY")
+
+    monkeypatch.setattr("chatbrowser.openai_profile", SimpleNamespace(**{action: fail}), raising=False)
+    result = run("openai", action)
+    assert result.exit_code == 1
+    assert json.loads(result.output) == {"status": "invalid_state"}
+    assert "PRIVATE_CANARY" not in result.output
 
 
 @pytest.mark.parametrize(("platform", "relative"), [

@@ -15,6 +15,7 @@ from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal
 from pathlib import Path
 import re
+import stat
 import struct
 import sys
 import tempfile
@@ -23,7 +24,8 @@ HOST = "org.chatarch.chatbrowser.credits"
 ORIGIN = "chrome-extension://kniblikmmdgepnjjgmgpicejmbajbgoh/"
 GEMINI = "gemini-api-free"
 ULTRA = "gemini-ultra-credit"
-SINKS = {"azure-student-credit": "students", "openai-api-credit": "pro", GEMINI: "free", ULTRA: "ultra"}
+OPENAI = "openai-api-credit"
+SINKS = {"azure-student-credit": "students", OPENAI: "pro", GEMINI: "free", ULTRA: "ultra"}
 GOOGLE_FIELDS = {GEMINI: "quota", ULTRA: "grant"}
 MODEL_NAME = re.compile(
     r"(?:Gemini|Gemma|Lyria|Antigravity|Genie|Nano Banana|Deep Research|Computer Use)(?: [A-Za-z0-9 .()/+-]+)?"
@@ -91,7 +93,7 @@ def binding(kind: str, identifier: str):
     if kind == "azure-student-credit":
         identifier = identifier.lower()
         pattern = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
-    elif kind == "openai-api-credit":
+    elif kind == OPENAI:
         pattern = r"proj_[A-Za-z0-9_-]{8,96}"
     elif kind == GEMINI:
         pattern = r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
@@ -116,8 +118,43 @@ def bind(home, kind, identifier):
         save(path, records)
 
 
+def isolated_active(folder: Path, expected: str) -> bool:
+    """Check the isolated writer marker under exclusive(). Only absence means disabled."""
+    if not isinstance(expected, str) or not DIGEST.fullmatch(expected):
+        raise ValueError("invalid project binding")
+    path = folder / "openai-isolated.json"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        raise ValueError("unreadable isolated collector state") from None
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
+                or info.st_nlink != 1 or info.st_size > 1024):
+            raise ValueError("unsafe isolated collector state")
+        # Preserve duplicate keys while checking the exact one-field object.
+        pairs = json.loads(os.read(fd, 1025), object_pairs_hook=list)
+    finally:
+        os.close(fd)
+    if pairs != [("expected", expected)]:
+        raise ValueError("invalid isolated collector state")
+    return True
+
+
+def _extension_allowed(folder, kind, expected):
+    if kind != OPENAI:
+        return True
+    try:
+        return not isolated_active(folder, expected)
+    except (OSError, ValueError, RecursionError):
+        # Hold only this source until local state is repaired.
+        return False
+
+
 def _balance(row, today, kind):
-    if (kind == "openai-api-credit" and isinstance(row, dict)
+    if (kind == OPENAI and isinstance(row, dict)
             and row.keys() == {"observed_on", "no_grants"} and row["no_grants"] is True
             and isinstance(row["observed_on"], str)):
         observed = date.fromisoformat(row["observed_on"])
@@ -241,7 +278,7 @@ def _write(home, kind, expected, msg, now):
                 if row.get("no_grants"):
                     if row["observed_on"] != today.isoformat():
                         raise ValueError("stale empty grant list")
-                elif kind == "openai-api-credit" and Decimal(row["total_usd"]) not in {100, 200}:
+                elif kind == OPENAI and Decimal(row["total_usd"]) not in {100, 200}:
                     raise ValueError("ambiguous grant")
             except ValueError:
                 status = "invalid_data"
@@ -274,8 +311,8 @@ def dispatch(home: Path, msg, now=None):
             return {"ok": False, "error": "wrong_profile"}
         if msg.get("op") == "settings" and msg.keys() == {"op", "client"}:
             sources = [
-                {"id": k, "expected": v} if k == "openai-api-credit" or k in GOOGLE_FIELDS else {"id": k}
-                for k, v in enabled.items()
+                {"id": k, "expected": v} if k == OPENAI or k in GOOGLE_FIELDS else {"id": k}
+                for k, v in enabled.items() if _extension_allowed(folder, k, v)
             ]
             return {"ok": True, "sources": sources}
         field = GOOGLE_FIELDS.get(msg.get("id"), "balance")
@@ -283,6 +320,9 @@ def dispatch(home: Path, msg, now=None):
                 or msg.keys() - {"op", "client", "id", "status", "identity", field}):
             raise ValueError("bad message")
         kind = msg["id"]
+        # A tab may still be collecting with settings obtained before activation.
+        if not _extension_allowed(folder, kind, enabled[kind]):
+            return {"ok": False, "error": "source_unavailable"}
         return _write(home, kind, enabled[kind], msg, now or datetime.now(timezone.utc))
 
 

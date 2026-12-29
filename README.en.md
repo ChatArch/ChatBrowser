@@ -92,6 +92,10 @@ chatbrowser
 ├── collector
 │   ├── install [--apply]
 │   ├── bind azure-student-credit|openai-api-credit|gemini-api-free|gemini-ultra-credit --apply
+│   ├── openai
+│   │   ├── check [--activate]
+│   │   ├── disable
+│   │   └── login
 │   └── status [--output text|json]
 ├── connect
 └── disconnect <session-id>
@@ -144,6 +148,26 @@ For Google AI Ultra, pipe only the 64 lowercase hexadecimal characters of the SH
 The reader checks the account button and current $40 card on the [Google Developer Program benefits page](https://me.developers.google.com/benefits). It recognizes the Chinese layout including the mixed-language billing setup prompt. It never clicks, selects a billing account or applies credits. The private file `glance/private/gemini-ultra-credit/ultra.browser.json` includes the grant month, face value, expiry, application status and whether billing is available. It contains no spendable balance, email address or billing account ID. A mismatched account, expired or past-month card, or unverified form clears the old grant. Temporary connection failures preserve a current observation with a failure status.
 
 The default runtime root is `~/.chatarch` (override with `CHATARCH_HOME`). The host, binding digests and extension live in `chatbrowser/collector`. The only Chrome registration is a Native Messaging manifest for this extension ID. Glance reads private snapshots at `glance/private/azure-student-credit/students.browser.json` and `glance/private/openai-api-credit/pro.browser.json`. Browser credentials and page contents stay in Chrome.
+
+## OpenAI grants in a dedicated Chrome profile
+
+If you have already bound an OpenAI project, you can use a dedicated profile. Install Google Chrome locally and add the optional dependency to the Python environment used by the native host.
+
+```bash
+python -m pip install --upgrade 'ChatBrowser[isolated]'
+chatbrowser collector openai login
+```
+
+Sign in to OpenAI Platform in the dedicated Chrome window. Select the organization containing the bound project, then close the window manually. Enter credentials only on the official site. The existing collector remains in charge at this point.
+
+```bash
+chatbrowser collector openai check
+chatbrowser collector openai check --activate
+```
+
+Run `check` to verify the session, project and grants. Commands print JSON and unsuccessful checks return a nonzero exit code. A successful check with `--activate` transfers collection for this source to the dedicated profile. The native host rejects delayed results from the paired collector. The original binding, grant history and other subscriptions remain intact.
+
+You can schedule `chatbrowser collector openai check` with your system scheduler. Playwright launches the installed Chrome headlessly with the session in `$CHATARCH_HOME/chatbrowser/openai-profile`. Your regular Chrome windows can remain closed. When the session expires, run `login` again, close the dedicated window after signing in and repeat the check. Use `chatbrowser collector openai disable` to return to the paired collector.
 
 ## Gemini usage in a separate Chrome profile
 

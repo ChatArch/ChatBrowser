@@ -218,6 +218,58 @@ def test_empty_grants_require_openai_only_and_exact_dated_marker(paired):
         assert result["status"] == "invalid_data" and result["last_success_at"] is None
 
 
+def test_isolated_writer_excludes_openai_and_rejects_in_flight_records(paired):
+    folder = paired / "chatbrowser/collector"
+    expected = digest(PROJECT)
+    marker = folder / "openai-isolated.json"
+    path = paired / "glance/private/openai-api-credit/pro.browser.json"
+    packet = message(id=OPENAI, identity=expected, balance={**CREDIT, "total_usd": "100"})
+    assert not collector.isolated_active(folder, expected)
+    assert collector.dispatch(paired, packet, NOW)["status"] == "ok"
+    before = path.read_bytes()
+    collector.save(marker, {"expected": expected})
+    assert collector.isolated_active(folder, expected)
+    assert native(paired, SETTINGS) == {"ok": True, "sources": [{"id": AZURE}]}
+    for stale in [packet, {**packet, "status": "auth_required"}]:
+        assert native(paired, stale) == {"ok": False, "error": "source_unavailable"}
+        assert path.read_bytes() == before
+    assert native(paired, message())["status"] == "ok"
+    marker.unlink()
+    assert {"id": OPENAI, "expected": expected} in native(paired, SETTINGS)["sources"]
+    assert native(paired, {**packet, "status": "timeout"})["status"] == "timeout"
+
+
+@pytest.mark.parametrize("case", [
+    "empty", "wrong", "extra", "duplicate", "symlink", "public", "directory", "oversize", "malformed"
+])
+def test_bad_isolated_marker_cannot_enable_a_second_writer_or_break_other_sources(paired, case):
+    folder = paired / "chatbrowser/collector"
+    marker = folder / "openai-isolated.json"
+    expected = digest(PROJECT)
+    if case == "directory":
+        marker.mkdir()
+    elif case == "symlink":
+        marker.symlink_to(folder / "missing")
+    elif case == "public":
+        collector.save(marker, {"expected": expected})
+        marker.chmod(0o644)
+    elif case == "duplicate":
+        collector.atomic(marker, ('{"expected":"unbound","expected":"' + expected + '"}').encode())
+    elif case == "oversize":
+        collector.atomic(marker, b" " * 1025 + json.dumps({"expected": expected}).encode())
+    elif case == "malformed":
+        collector.atomic(marker, b"{")
+    else:
+        collector.save(marker, {"empty": {}, "wrong": {"expected": digest("other")},
+                                "extra": {"expected": expected, "active": True}}[case])
+    with pytest.raises(ValueError):
+        collector.isolated_active(folder, expected)
+    assert native(paired, SETTINGS) == {"ok": True, "sources": [{"id": AZURE}]}
+    assert not native(paired, message(id=OPENAI, identity=expected))["ok"]
+    assert not (paired / "glance/private/openai-api-credit/pro.browser.json").exists()
+    assert native(paired, message())["status"] == "ok"
+
+
 def test_host_never_writes_through_a_symlink(paired):
     outside = paired / "other"
     outside.mkdir()

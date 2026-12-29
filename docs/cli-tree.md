@@ -130,6 +130,26 @@ Google AI Ultra 的 `collector bind gemini-ultra-credit --apply` 只接收登录
 
 运行根目录默认为 `~/.chatarch`，可用 `CHATARCH_HOME` 指定。扩展、本机接收端和绑定摘要放在 `chatbrowser/collector`，Chrome 的 Native Messaging 注册文件只允许指定扩展 ID。本机将私有结果写入 `glance/private/azure-student-credit/students.browser.json` 和 `glance/private/openai-api-credit/pro.browser.json`。登录凭据与页面原文留在 Chrome。
 
+## 用独立 Chrome 资料采集 OpenAI 赠金
+
+已绑定 OpenAI 项目的用户可选用独立资料。先在原接收端的 Python 环境安装可选依赖，确保本机已安装 Google Chrome。
+
+```bash
+python -m pip install --upgrade 'ChatBrowser[isolated]'
+chatbrowser collector openai login
+```
+
+在新开的专用 Chrome 窗口中登录 OpenAI Platform，选择包含原项目的组织，然后手动关闭该窗口。只在官方网页输入凭据。此时仍由原采集器写入。
+
+```bash
+chatbrowser collector openai check
+chatbrowser collector openai check --activate
+```
+
+先用 `check` 检查登录状态、项目和赠金。结果以 JSON 输出，检查失败时退出码非零。只有带 `--activate` 的检查成功后，接收端才把这项订阅交给独立资料。已在运行的旧扩展请求也不能覆盖新读数。原绑定、赠金历史和其他订阅保持不变。
+
+后续可通过系统调度运行 `chatbrowser collector openai check`。检查通过 Playwright 无头运行本机 Chrome，使用 `$CHATARCH_HOME/chatbrowser/openai-profile` 中的独立会话，无需打开日常 Chrome 窗口。登录失效时重新执行 `login`，登录后关闭专用窗口并再次检查。要切回原采集器，执行 `chatbrowser collector openai disable`。
+
 ## Gemini 网页用量（独立 Chrome 资料）
 
 ChatBrowser 0.2.4 起，可用一个单独的只读扩展为一个具名的 Google AI 账号采集 [Gemini 网页用量](https://gemini.google.com/usage)。原订阅扩展、配对和权限不变。只授予 Gemini 网站访问权限，没有 Cookie 读取权限。只有当前账号与预先绑定的邮箱摘要匹配并成功读取两个窗口，才会锁定该 Chrome 资料。
