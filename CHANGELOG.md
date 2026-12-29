@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.9 - 2026-12-29
+
+- Add optional OpenAI grant checks in a dedicated Chrome profile. Sign in manually and verify the bound project before switching collection with `chatbrowser collector openai check --activate`.
+- Keep the existing Chrome permissions, pairing and grant history. Exclude OpenAI from the paired collector while the dedicated profile is active and reject late writes from earlier requests. Use `chatbrowser collector openai disable` to return to the paired collector.
+
 ## 0.2.8 - 2026-12-29
 
 - Extension 0.2.12 verifies the OpenAI project before and after reading the explicit empty USD grants view. Record the observation date without inventing a grant, amount or expiry. Keep earlier balances in history.

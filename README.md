@@ -92,6 +92,10 @@ chatbrowser
 ├── collector
 │   ├── install [--apply]
 │   ├── bind azure-student-credit|openai-api-credit|gemini-api-free|gemini-ultra-credit --apply
+│   ├── openai
+│   │   ├── check [--activate]
+│   │   ├── disable
+│   │   └── login
 │   └── status [--output text|json]
 ├── connect
 └── disconnect <session-id>
@@ -142,6 +146,28 @@ Google AI Ultra 的 `collector bind gemini-ultra-credit --apply` 只接收登录
 扩展只读核对 [Google Developer Program 权益页](https://me.developers.google.com/benefits) 的账号按钮和当月 40 美元赠金卡，支持中文布局及中英混合的未开通结算提示。即使页面提供创建结算账号的按钮，扩展也不会点击、选择账号或应用赠金。私有文件 `glance/private/gemini-ultra-credit/ultra.browser.json` 记录赠金月份、面额、到期日、应用状态和是否有可用结算账号。该文件不含可用余额、邮箱或结算账号编号。账号不符、过期、跨月或表单无法核实时清空旧赠金。临时连接失败时保留当月有效观测并标记失败。
 
 运行根目录默认为 `~/.chatarch`，可用 `CHATARCH_HOME` 指定。扩展、本机接收端和绑定摘要放在 `chatbrowser/collector`，Chrome 的 Native Messaging 注册文件只允许指定扩展 ID。本机将私有结果写入 `glance/private/azure-student-credit/students.browser.json` 和 `glance/private/openai-api-credit/pro.browser.json`。登录凭据与页面原文留在 Chrome。
+
+## 用独立 Chrome 资料采集 OpenAI 赠金
+
+已绑定 OpenAI 项目的用户可选用独立资料。先在原接收端的 Python 环境安装可选依赖，确保本机已安装 Google Chrome。
+
+```bash
+python -m pip install --upgrade 'ChatBrowser[isolated]'
+chatbrowser collector openai login
+```
+
+在新开的专用 Chrome 窗口中登录 OpenAI Platform，选择包含原项目的组织，然后手动关闭该窗口。只在官方网页输入凭据。此时仍由原采集器写入。
+
+```bash
+chatbrowser collector openai check
+chatbrowser collector openai check --activate
+```
+
+若看到 `profile_busy`，请完全退出专用 Chrome 实例。macOS 上只关闭窗口可能仍有进程在运行，无须退出日常浏览器。
+
+先用 `check` 检查登录状态、项目和赠金。结果以 JSON 输出，检查失败时退出码非零。只有带 `--activate` 的检查成功后，接收端才把这项订阅交给独立资料。已在运行的旧扩展请求也不能覆盖新读数。原绑定、赠金历史和其他订阅保持不变。
+
+后续可通过系统调度运行 `chatbrowser collector openai check`。检查通过 Playwright 无头运行本机 Chrome，使用 `$CHATARCH_HOME/chatbrowser/openai-profile` 中的独立会话，无需打开日常 Chrome 窗口。登录失效时重新执行 `login`，登录后关闭专用窗口并再次检查。要切回原采集器，执行 `chatbrowser collector openai disable`。
 
 ## Gemini 网页用量（独立 Chrome 资料）
 

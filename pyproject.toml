@@ -33,6 +33,7 @@ chatbrowser = "chatbrowser.cli:main"
 chatbrowser = "chatbrowser.config"
 
 [project.optional-dependencies]
+isolated = ["playwright>=1.50,<2"]
 dev = ["build", "pytest", "twine"]
 docs = ["mkdocs>=1.6,<2.0", "mkdocs-material>=9.5,<10.0", "mkdocs-static-i18n>=1.2,<2.0", "mike>=2.0,<3.0"]
 

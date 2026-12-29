@@ -22,6 +22,10 @@ def test_tree_option_prints_shared_runtime_cli_tree_with_signatures():
     assert "│   ├── list [--output OUTPUT]  # List known browser backends without installing them" in result.output
     assert "├── collector  # Manage the local Chrome subscription collector." in result.output
     assert "│   ├── bind <SOURCE> [--apply]" in result.output
+    assert "│   ├── openai  # Manage a dedicated Chrome profile for OpenAI grants." in result.output
+    assert "│   │   ├── check [--activate]  # Check the bound project's grants" in result.output
+    assert "│   │   ├── disable  # Return OpenAI grant collection" in result.output
+    assert "│   │   └── login  # Open the dedicated Chrome profile." in result.output
     assert "├── profile  # Manage isolated browser profiles" in result.output
     assert "└── session  # Read registered browser sessions" in result.output
     assert "├── connect [--cdp-url CDP-URL] [--as-session-name SESSION-ID]" in result.output
@@ -38,6 +42,8 @@ def test_tree_brief_keeps_commands_and_descriptions_without_signatures():
     assert "├── connect  # Register an existing CDP endpoint without taking ownership." in result.output
     assert "└── session  # Read registered browser sessions." in result.output
     assert "│   ├── bind  # Bind via stdin." in result.output
+    assert "│   │   ├── check  # Check the bound project's grants" in result.output
+    assert "--activate" not in result.output
     assert "[--output" not in result.output
     assert "<NAME>" not in result.output
     assert "CDP-URL" not in result.output

@@ -412,6 +412,45 @@ def gemini_web_status(output):
         raise click.ClickException("Cannot read Gemini collector state.") from None
 
 
+@collector_group.group(name="openai")
+def openai_group() -> None:
+    """Manage a dedicated Chrome profile for OpenAI grants."""
+
+
+def _openai_command(action: str, **options: Any) -> None:
+    installer = _collector_installer()
+    try:
+        from . import openai_profile
+
+        result = getattr(openai_profile, action)(installer.home(), **options)
+    except ImportError:
+        result = {"status": "dependency_missing"}
+    except (OSError, ValueError, RecursionError):
+        result = {"status": "invalid_state"}
+    _emit(result, output="json")
+    if result.get("status") != ("login_opened" if action == "login" else "ok"):
+        raise click.exceptions.Exit(1)
+
+
+@openai_group.command(name="login")
+def openai_login() -> None:
+    """Open the dedicated Chrome profile. Sign in manually and close its window."""
+    _openai_command("login")
+
+
+@openai_group.command(name="check")
+@click.option("--activate", is_flag=True, help="Switch writers only after a successful project and grant check.")
+def openai_check(activate: bool) -> None:
+    """Check the bound project's grants in the dedicated profile."""
+    _openai_command("check", activate=activate)
+
+
+@openai_group.command(name="disable")
+def openai_disable() -> None:
+    """Return OpenAI grant collection to the paired Chrome profile."""
+    _openai_command("disable")
+
+
 @collector_group.command(name="wake")
 @click.option("--credits-profile", help="Existing Chrome directory for the original collector.")
 @click.option("--gemini-profile", help="Compatibility option. The Gemini collector waits for an existing window.")

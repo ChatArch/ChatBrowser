@@ -132,6 +132,28 @@ The reader checks the account button and current $40 card on the [Google Develop
 
 The default runtime root is `~/.chatarch` (override with `CHATARCH_HOME`). The host, binding digests and extension live in `chatbrowser/collector`. The only Chrome registration is a Native Messaging manifest for this extension ID. Glance reads private snapshots at `glance/private/azure-student-credit/students.browser.json` and `glance/private/openai-api-credit/pro.browser.json`. Browser credentials and page contents stay in Chrome.
 
+## OpenAI grants in a dedicated Chrome profile
+
+If you have already bound an OpenAI project, you can use a dedicated profile. Install Google Chrome locally and add the optional dependency to the Python environment used by the native host.
+
+```bash
+python -m pip install --upgrade 'ChatBrowser[isolated]'
+chatbrowser collector openai login
+```
+
+Sign in to OpenAI Platform in the dedicated Chrome window. Select the organization containing the bound project, then close the window manually. Enter credentials only on the official site. The existing collector remains in charge at this point.
+
+```bash
+chatbrowser collector openai check
+chatbrowser collector openai check --activate
+```
+
+If the status is `profile_busy`, quit only the dedicated Chrome instance. On macOS closing its last window might leave the app running.
+
+Run `check` to verify the session, project and grants. Commands print JSON and unsuccessful checks return a nonzero exit code. A successful check with `--activate` transfers collection for this source to the dedicated profile. The native host rejects delayed results from the paired collector. The original binding, grant history and other subscriptions remain intact.
+
+You can schedule `chatbrowser collector openai check` with your system scheduler. Playwright launches the installed Chrome headlessly with the session in `$CHATARCH_HOME/chatbrowser/openai-profile`. Your regular Chrome windows can remain closed. When the session expires, run `login` again, close the dedicated window after signing in and repeat the check. Use `chatbrowser collector openai disable` to return to the paired collector.
+
 ## Gemini usage in a separate Chrome profile
 
 ChatBrowser 0.2.4 adds a dedicated read-only collector for one named Google AI row on the [Gemini usage page](https://gemini.google.com/usage). It has site access only to Gemini and no cookies permission. The first successful observation of both windows on the pre-bound account pairs that Chrome profile. The original subscription collector remains independent.
